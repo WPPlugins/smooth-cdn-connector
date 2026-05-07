@@ -1102,8 +1102,14 @@ class Admin {
 		$asset_id         = trim( (string) ( $item['asset_id'] ?? '' ) );
 		$sync_status      = sanitize_key( (string) ( $item['sync_status'] ?? '' ) );
 		$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
+		$public_url       = trim( (string) ( $item['public_url'] ?? '' ) );
+		$last_synced_at   = trim( (string) ( $item['last_synced_at'] ?? '' ) );
 
-		return '' !== $asset_id || 'uploaded' === $sync_status || ! empty( $uploaded_targets );
+		if ( '' !== $sync_status ) {
+			return 'uploaded' === $sync_status;
+		}
+
+		return '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || ! empty( $uploaded_targets );
 	}
 
 	private function get_unused_assets_item_asset_ids( array $item ): array {
