@@ -1104,6 +1104,11 @@ class Media_Sync {
 			$assets[] = $primary_asset;
 		}
 
+		$base_mime_type = trim( (string) ( $item['mime_type'] ?? 'application/octet-stream' ) );
+		if ( 'image/svg+xml' === strtolower( $base_mime_type ) ) {
+			return $assets;
+		}
+
 		if ( ! wp_attachment_is_image( $attachment_id ) ) {
 			return $assets;
 		}
@@ -1115,7 +1120,6 @@ class Media_Sync {
 
 		$original_directory = wp_normalize_path( dirname( $file_path ) );
 		$base_upload_path   = (string) ( $item['upload_path'] ?? '' );
-		$base_mime_type     = (string) ( $item['mime_type'] ?? 'application/octet-stream' );
 
 		foreach ( $metadata['sizes'] as $size_key => $size_meta ) {
 			if ( ! is_array( $size_meta ) ) {
