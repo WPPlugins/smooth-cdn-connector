@@ -1,0 +1,88 @@
+<?php
+
+namespace SmoothCDN\CDNConnector;
+
+defined( 'ABSPATH' ) || exit;
+
+class Plugin {
+	private Settings $settings;
+	private Media_Repository $repository;
+	private Smooth_CDN_Client $client;
+	private Media_Sync $sync;
+	private Admin $admin;
+
+	public function __construct() {
+		$this->settings   = new Settings();
+		$this->repository = new Media_Repository();
+		$this->client     = new Smooth_CDN_Client( $this->settings );
+		$this->sync       = new Media_Sync( $this->settings, $this->repository, $this->client );
+		$this->admin      = new Admin( $this->settings, $this->sync, $this->client, $this->repository );
+	}
+
+	public function boot(): void {
+		$this->sync->hooks();
+		$this->admin->hooks();
+
+		add_action( 'init', [ $this, 'maybe_initialize_sync_defaults' ], 5 );
+		add_action( 'init', [ $this, 'maybe_manage_sync_schedule' ] );
+		add_action( 'init', [ $this, 'maybe_prepare_shared_connection' ], 20 );
+		add_action( 'admin_init', [ $this, 'maybe_redirect_after_activation' ] );
+	}
+
+	public function maybe_initialize_sync_defaults(): void {
+		if ( $this->settings->get_bool( 'sync_defaults_initialized', false ) ) {
+			return;
+		}
+
+		$update_payload = [
+			'sync_defaults_initialized' => true,
+		];
+
+		if ( ! $this->settings->has_explicit_sync_selection_defaults() ) {
+			$this->repository->disable_unsynced_items();
+			$update_payload['media_items_sync_enabled']      = false;
+			$update_payload['codebase_assets_sync_enabled']  = false;
+			$update_payload['codebase_source_sync_defaults'] = [];
+		}
+
+		$this->settings->update( $update_payload );
+	}
+
+	public function maybe_manage_sync_schedule(): void {
+		$this->sync->maybe_schedule_auto_sync();
+	}
+
+	public function maybe_prepare_shared_connection(): void {
+		$this->settings->maybe_migrate_access_token_to_shared();
+	}
+
+	public function maybe_redirect_after_activation(): void {
+		if ( ! is_admin() || ! current_user_can( 'manage_options' ) || wp_doing_ajax() ) {
+			return;
+		}
+
+		if ( ! get_option( 'scdn_cdn_connector_do_activation_redirect', false ) ) {
+			return;
+		}
+
+		delete_option( 'scdn_cdn_connector_do_activation_redirect' );
+		wp_safe_redirect( admin_url( 'admin.php?page=smooth-cdn-connector' ) );
+		exit;
+	}
+
+	public static function activate(): void {
+		$settings = new Settings();
+		$stored   = get_option( Settings::OPTION_KEY, [] );
+		$stored   = is_array( $stored ) ? $stored : [];
+		$options  = array_merge( $settings->defaults(), $stored );
+
+		update_option( Settings::OPTION_KEY, $options, false );
+		update_option( Media_Repository::OPTION_KEY, get_option( Media_Repository::OPTION_KEY, [] ), false );
+		update_option( 'scdn_cdn_connector_do_activation_redirect', true, false );
+	}
+
+	public static function deactivate(): void {
+		$sync = new Media_Sync( new Settings(), new Media_Repository(), new Smooth_CDN_Client( new Settings() ) );
+		$sync->clear_schedule();
+	}
+}

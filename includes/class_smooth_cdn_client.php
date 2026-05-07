@@ -1,0 +1,2649 @@
+<?php
+
+namespace SmoothCDN\CDNConnector;
+
+defined( 'ABSPATH' ) || exit;
+
+use WP_Error;
+
+class Smooth_CDN_Client {
+	private const API_BASE_URL = 'https://api.smoothcdn.com';
+	private const API_HOST = 'api.smoothcdn.com';
+	private const AUTH_API_BASE_URL = 'https://smoothcdn.com/api';
+	private const AUTH_API_HOST = 'smoothcdn.com';
+	private const CDN_UPLOAD_URL = 'https://api.smoothcdn.com/upload/bulk';
+	private const CDN_UPLOAD_HOST = 'api.smoothcdn.com';
+	private const PUBLIC_CDN_HOST = 'cdn.smoothcdn.com';
+	private const BULK_UPLOAD_CHUNK_SIZE = 5;
+	private const BULK_DELETE_CHUNK_SIZE = 100;
+	private const STATUS_CACHE_TTL = 600;
+	private const STATUS_CACHE_TRANSIENT_PREFIX = 'smoothcc_status_payload_';
+	private const ARCHIVE_UPLOAD_EXTENSIONS = [
+		'zip',
+		'7z',
+		'rar',
+		'tar',
+		'gz',
+		'tgz',
+		'bz2',
+		'xz',
+	];
+	private const SUPPORTED_UPLOAD_EXTENSIONS = [
+		'js',
+		'mjs',
+		'css',
+		'woff2',
+		'woff',
+		'ttf',
+		'otf',
+		'png',
+		'jpg',
+		'jpeg',
+		'webp',
+		'avif',
+		'svg',
+		'pdf',
+		'md',
+		'doc',
+		'docx',
+		'xls',
+		'xlsx',
+		'ppt',
+		'pptx',
+		'odt',
+		'ods',
+		'odp',
+		'json',
+		'txt',
+		'mp3',
+		'ogg',
+		'wav',
+		'mp4',
+		'm4v',
+		'mov',
+		'webm',
+		'ogv',
+		'avi',
+		'mpg',
+		'mpeg',
+		'zip',
+		'7z',
+		'rar',
+		'tar',
+		'gz',
+		'tgz',
+		'bz2',
+		'xz',
+	];
+
+	private Settings $settings;
+	private ?string $cached_project_access_token = null;
+	private bool $project_access_token_loaded = false;
+
+	public function __construct( Settings $settings ) {
+		$this->settings = $settings;
+	}
+
+	public function start_cli_auth( bool $guest, bool $privacy_accepted, string $label ): array {
+		if ( $guest && ! $privacy_accepted ) {
+			return [
+				'success' => false,
+				'message' => __( 'You must accept Smooth CDN Privacy Policy for guest mode.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$payload = [
+			'label' => $label,
+		];
+
+		if ( $guest ) {
+			$payload['guest'] = true;
+			$payload['name']  = trim( (string) get_bloginfo( 'name' ) );
+			$payload['url']   = home_url( '/' );
+		}
+
+		$response = $this->request_json( 'POST', '/api/auth/cli', $payload );
+		if ( empty( $response['success'] ) ) {
+			return $response;
+		}
+
+		$data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		$key_id = (string) ( $data['key_id'] ?? '' );
+		$url    = (string) ( $data['verification_url'] ?? '' );
+
+		if ( '' === $key_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Invalid authentication response from Smooth CDN.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		if ( ! $guest && '' === $url ) {
+			return [
+				'success' => false,
+				'message' => __( 'Verification URL is missing in authentication response.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		return [
+			'success'             => true,
+			'key_id'              => $key_id,
+			'verification_url'    => $url,
+			'should_open_browser' => ! $guest,
+		];
+	}
+
+	public function poll_cli_auth( string $key_id ): array {
+		$response = $this->request_json(
+			'POST',
+			'/api/auth/cli/poll',
+			[
+				'keyId' => $key_id,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return $response;
+		}
+
+		$data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+
+		return [
+			'success' => true,
+			'status'  => (string) ( $data['status'] ?? '' ),
+			'api_key' => (string) ( $data['api_key'] ?? '' ),
+			'data'    => $data,
+		];
+	}
+
+	public function activate_cli_token( string $api_key, string $mode ): array {
+		$api_key = trim( $api_key );
+		if ( '' === $api_key ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is empty.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$status_response = $this->request_json(
+			'GET',
+			'/api/status',
+			[],
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $status_response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+			];
+		}
+
+		$status_data = isset( $status_response['data'] ) && is_array( $status_response['data'] ) ? $status_response['data'] : [];
+		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
+			$status_data = $status_data['data'];
+		}
+
+		$project_request = [
+			'name'          => $this->build_project_name_from_domain(),
+			'type'          => 'cdn_connector',
+			'blockBots'     => false,
+			'blockHeadless' => false,
+			'failIfExist'   => false,
+		];
+
+		$project_response = $this->request_json(
+			'POST',
+			'/api/projects',
+			$project_request,
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $project_response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $project_response['message'] ?? __( 'Could not create Smooth CDN project.', 'smooth-cdn-connector' ) ),
+			];
+		}
+
+		$project_data = isset( $project_response['data'] ) && is_array( $project_response['data'] ) ? $project_response['data'] : [];
+		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
+			$project_data = $project_data['data'];
+		}
+
+		$project_id = $this->extract_project_id( $project_data );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project created but project identifier is missing in Smooth CDN response.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$this->settings->update(
+			[
+				'connection_mode'    => in_array( $mode, [ 'account', 'guest' ], true ) ? $mode : 'account',
+				'access_token'       => $api_key,
+				'project_id'         => $project_id,
+				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
+				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
+				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
+				'user_plan'          => $this->extract_user_plan( $status_data ),
+				'user_id'            => $this->extract_user_id( $status_data ),
+				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
+				'connected'          => true,
+				'last_sync'          => current_time( 'mysql' ),
+			]
+		);
+
+		return [
+			'success'    => true,
+			'message'    => __( 'Login successful.', 'smooth-cdn-connector' ),
+			'project_id' => $project_id,
+		];
+	}
+
+	public function get_cached_status_payload(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$cache_key = $this->status_cache_transient_key();
+		$cached    = get_transient( $cache_key );
+		if ( is_array( $cached ) && isset( $cached['success'] ) ) {
+			if ( ! empty( $cached['success'] ) && isset( $cached['data'] ) && is_array( $cached['data'] ) ) {
+				return [
+					'success' => true,
+					'cached'  => true,
+					'data'    => $cached['data'],
+				];
+			}
+
+			return [
+				'success' => false,
+				'cached'  => true,
+				'message' => (string) ( $cached['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $cached['code'] ) ? (int) $cached['code'] : 0,
+				'details' => (string) ( $cached['details'] ?? '' ),
+				'data'    => isset( $cached['data'] ) && is_array( $cached['data'] ) ? $cached['data'] : [],
+			];
+		}
+
+		$api_key = $this->settings->get_access_token();
+		if ( '' === $api_key ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$status_response = $this->request_json(
+			'GET',
+			'/api/status',
+			[],
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $status_response['success'] ) ) {
+			$error_payload = [
+				'success' => false,
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $status_response['code'] ) ? (int) $status_response['code'] : 0,
+				'details' => (string) ( $status_response['details'] ?? '' ),
+				'data'    => isset( $status_response['data'] ) && is_array( $status_response['data'] ) ? $status_response['data'] : [],
+			];
+
+			set_transient( $cache_key, $error_payload, self::STATUS_CACHE_TTL );
+
+			return $error_payload;
+		}
+
+		$status_data = $status_response['data'] ?? [];
+		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
+			$status_data = $status_data['data'];
+		}
+
+		set_transient(
+			$cache_key,
+			[
+				'success'    => true,
+				'data'       => $status_data,
+				'fetched_at' => time(),
+			],
+			self::STATUS_CACHE_TTL
+		);
+
+		$this->maybe_update_account_state_from_status( $status_data );
+
+		return [
+			'success' => true,
+			'cached'  => false,
+			'data'    => $status_data,
+		];
+	}
+
+	public function clear_cached_status_payload(): void {
+		delete_transient( $this->status_cache_transient_key() );
+	}
+
+	public function get_supported_upload_extensions(): array {
+		return self::SUPPORTED_UPLOAD_EXTENSIONS;
+	}
+
+	public function is_supported_upload_file( string $filename ): bool {
+		$extension = strtolower( pathinfo( trim( $filename ), PATHINFO_EXTENSION ) );
+
+		if ( '' === $extension || ! in_array( $extension, self::SUPPORTED_UPLOAD_EXTENSIONS, true ) ) {
+			return false;
+		}
+
+		if ( $this->is_archive_upload_extension( $extension ) && ! $this->has_paid_plan() ) {
+			return false;
+		}
+
+		return true;
+	}
+
+	public function build_unsupported_file_type_message( string $filename ): string {
+		$extension = strtolower( pathinfo( trim( $filename ), PATHINFO_EXTENSION ) );
+		if ( '' === $extension ) {
+			return __( 'Unsupported file type.', 'smooth-cdn-connector' );
+		}
+
+		if ( $this->is_archive_upload_extension( $extension ) && ! $this->has_paid_plan() ) {
+			return __( 'Archive uploads are available on paid plans.', 'smooth-cdn-connector' );
+		}
+
+		return sprintf(
+			/* translators: %s: unsupported extension */
+			__( 'Unsupported file type: %s', 'smooth-cdn-connector' ),
+			$extension
+		);
+	}
+
+	private function is_archive_upload_extension( string $extension ): bool {
+		return '' !== $extension && in_array( strtolower( $extension ), self::ARCHIVE_UPLOAD_EXTENSIONS, true );
+	}
+
+	private function has_paid_plan(): bool {
+		$user_plan = trim( (string) $this->settings->get( 'user_plan', '' ) );
+		if ( '' === $user_plan ) {
+			return false;
+		}
+
+		if ( is_numeric( $user_plan ) ) {
+			return (int) $user_plan > 0;
+		}
+
+		switch ( strtolower( $user_plan ) ) {
+			case 'free':
+				return false;
+			default:
+				return true;
+		}
+	}
+
+	public function update_project_custom_subdomain( string $custom_subdomain ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$api_key = $this->settings->get_access_token();
+		if ( '' === $api_key ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$custom_subdomain = $this->normalize_custom_subdomain( $custom_subdomain );
+
+		$response = $this->request_json(
+			'PATCH',
+			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
+			[
+				'customSubdomain' => '' === $custom_subdomain ? null : $custom_subdomain,
+			],
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not update project custom subdomain.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		$project_data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
+			$project_data = $project_data['data'];
+		}
+
+		$resolved_custom_subdomain = $this->extract_custom_subdomain( $project_data, [] );
+		$updates                   = [
+			'custom_subdomain' => '' !== $resolved_custom_subdomain ? $resolved_custom_subdomain : $custom_subdomain,
+		];
+		$project_slug              = $this->extract_project_slug_from_payload( $project_data, [] );
+		if ( '' !== $project_slug ) {
+			$updates['project_slug'] = $project_slug;
+		}
+
+		$this->settings->update( $updates );
+		$this->clear_cached_status_payload();
+
+		return [
+			'success'          => true,
+			'custom_subdomain' => (string) $updates['custom_subdomain'],
+			'data'             => $project_data,
+		];
+	}
+
+	public function get_project_access_token( string $project_id ): array {
+		$project_id = trim( $project_id );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$api_key = $this->settings->get_access_token();
+		if ( '' === $api_key ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project details from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		$project_data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
+			$project_data = $project_data['data'];
+		}
+
+		$project_access_token = $this->extract_project_access_token_from_payload( $project_data );
+		if ( '' === $project_access_token ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project token is missing in project details response.', 'smooth-cdn-connector' ),
+				'data'    => $project_data,
+			];
+		}
+
+		return [
+			'success'      => true,
+			'access_token' => $project_access_token,
+			'data'         => $project_data,
+		];
+	}
+
+	public function get_connected_project_id(): string {
+		return trim( (string) $this->settings->get( 'project_id', '' ) );
+	}
+
+	public function get_daily_asset_usage(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			add_query_arg(
+				[
+					'project_id' => $project_id,
+				],
+				'/usage/assets/daily'
+			),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch daily asset usage from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		$data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+
+		return [
+			'success' => true,
+			'data'    => $data,
+		];
+	}
+
+	public function get_project_accesses(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			sprintf( '/projects/%s/accesses', rawurlencode( $project_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project accesses from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
+	public function grant_project_access( string $email, $assets, ?string $expires_at = null ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		if ( true === $assets ) {
+			$normalized_assets = true;
+		} elseif ( is_array( $assets ) ) {
+			$normalized_assets = array_values( array_unique( array_filter( array_map( 'strval', $assets ) ) ) );
+		} else {
+			$normalized_assets = true;
+		}
+
+		$payload = [
+			'email'     => $email,
+			'assets'    => $normalized_assets,
+			'expiresAt' => null,
+		];
+
+		if ( null !== $expires_at && '' !== trim( $expires_at ) ) {
+			$payload['expiresAt'] = $expires_at;
+		}
+
+		$response = $this->request_json(
+			'POST',
+			sprintf( '/projects/%s/accesses/grant', rawurlencode( $project_id ) ),
+			$payload,
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not grant project access.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
+	public function revoke_project_access( string $access_id ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$access_id = trim( $access_id );
+		if ( '' === $access_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Access ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$response = $this->request_json(
+			'POST',
+			sprintf( '/projects/%s/accesses/%s/revoke', rawurlencode( $project_id ), rawurlencode( $access_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not revoke project access.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
+	public function delete_assets_bulk( array $assets ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$normalized_assets = [];
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$path     = trim( (string) ( $asset['path'] ?? '' ) );
+			$filename = trim( (string) ( $asset['filename'] ?? '' ) );
+			if ( '' === $filename ) {
+				continue;
+			}
+
+			$normalized_assets[ $path . '|' . $filename ] = [
+				'path'     => $path,
+				'filename' => $filename,
+			];
+		}
+
+		if ( empty( $normalized_assets ) ) {
+			return [
+				'success' => true,
+				'deleted' => 0,
+				'data'    => [],
+			];
+		}
+
+		$deleted_count = 0;
+		$responses     = [];
+		$chunks        = array_chunk( array_values( $normalized_assets ), self::BULK_DELETE_CHUNK_SIZE );
+
+		foreach ( $chunks as $asset_chunk ) {
+			$response = $this->request_json(
+				'DELETE',
+				sprintf( '/api/projects/%s/assets/bulk', rawurlencode( $project_id ) ),
+				[
+					'assets' => $asset_chunk,
+				],
+				[
+					'Authorization' => 'Bearer ' . $token,
+				]
+			);
+
+			if ( empty( $response['success'] ) ) {
+				$error_message = trim( (string) ( $response['message'] ?? '' ) );
+				$error_details = trim( (string) ( $response['details'] ?? '' ) );
+				$error_text    = strtolower( $error_message . ' ' . $error_details );
+
+				if ( false !== strpos( $error_text, 'asset not found' ) ) {
+					$deleted_count += count( $asset_chunk );
+					if ( isset( $response['data'] ) && is_array( $response['data'] ) ) {
+						$responses[] = $response['data'];
+					}
+					continue;
+				}
+
+				return [
+					'success' => false,
+					'message' => (string) ( $response['message'] ?? __( 'Could not delete assets from Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'details' => (string) ( $response['details'] ?? '' ),
+					'deleted' => $deleted_count,
+					'data'    => $responses,
+				];
+			}
+
+			$deleted_count += count( $asset_chunk );
+			if ( isset( $response['data'] ) && is_array( $response['data'] ) ) {
+				$responses[] = $response['data'];
+			}
+		}
+
+		return [
+			'success' => true,
+			'deleted' => $deleted_count,
+			'data'    => $responses,
+		];
+	}
+
+	public function update_assets_protection_bulk( array $asset_ids, bool $is_protected ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$normalized_asset_ids = array_values(
+			array_filter(
+				array_unique(
+					array_map(
+						static function ( $asset_id ): string {
+							return trim( is_scalar( $asset_id ) ? (string) $asset_id : '' );
+						},
+						$asset_ids
+					)
+				)
+			)
+		);
+
+		if ( empty( $normalized_asset_ids ) ) {
+			return [
+				'success' => false,
+				'message' => __( 'Asset ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$updated_count = 0;
+		$responses     = [];
+		$chunks        = array_chunk( $normalized_asset_ids, self::BULK_DELETE_CHUNK_SIZE );
+
+		foreach ( $chunks as $asset_id_chunk ) {
+			$response = $this->request_json(
+				'PATCH',
+				sprintf( '/api/projects/%s/assets/bulk', rawurlencode( $project_id ) ),
+				[
+					'asset_ids' => array_values( $asset_id_chunk ),
+					'protected' => $is_protected,
+				],
+				[
+					'Authorization' => 'Bearer ' . $token,
+				]
+			);
+
+			if ( empty( $response['success'] ) ) {
+				return [
+					'success' => false,
+					'message' => (string) ( $response['message'] ?? __( 'Could not update asset protection in Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'details' => (string) ( $response['details'] ?? '' ),
+					'updated' => $updated_count,
+					'data'    => $responses,
+				];
+			}
+
+			$updated_count += count( $asset_id_chunk );
+			if ( isset( $response['data'] ) && is_array( $response['data'] ) ) {
+				$responses[] = $response['data'];
+			}
+		}
+
+		return [
+			'success' => true,
+			'updated' => $updated_count,
+			'data'    => $responses,
+		];
+	}
+
+	public function upload_media_assets_bulk( array $assets ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'results' => [],
+			];
+		}
+
+		$results    = [];
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		$token      = $this->settings->get_access_token();
+		$headers    = $this->apply_local_host_header_if_needed(
+			[
+				'Authorization' => 'Bearer ' . $token,
+			],
+			self::CDN_UPLOAD_URL,
+			self::CDN_UPLOAD_HOST
+		);
+
+		$normalized_assets = [];
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_key  = isset( $asset['id'] ) ? (string) $asset['id'] : '';
+			$file_path  = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
+			$path       = isset( $asset['path'] ) ? trim( (string) $asset['path'] ) : '';
+			$filename   = isset( $asset['filename'] ) ? (string) $asset['filename'] : '';
+			$mime_type  = isset( $asset['mime_type'] ) ? (string) $asset['mime_type'] : 'application/octet-stream';
+			$protected  = ! empty( $asset['protected'] );
+			$root_asset_key   = isset( $asset['root_asset_key'] ) ? trim( (string) $asset['root_asset_key'] ) : '';
+			$parent_asset_key = isset( $asset['parent_asset_key'] ) ? trim( (string) $asset['parent_asset_key'] ) : '';
+			$is_original      = ! isset( $asset['is_original'] ) || ! empty( $asset['is_original'] );
+
+			if ( '' === $asset_key || '' === $file_path || ! is_file( $file_path ) || '' === $filename ) {
+				$results[ $asset_key ] = [
+					'success' => false,
+					'message' => __( 'Media file is missing or invalid.', 'smooth-cdn-connector' ),
+				];
+				continue;
+			}
+
+			$normalized_assets[] = [
+				'id'        => $asset_key,
+				'path'      => $path,
+				'filename'  => $filename,
+				'file_path' => $file_path,
+				'mime_type' => $mime_type,
+				'protected' => $protected,
+				'root_asset_key'   => '' !== $root_asset_key ? $root_asset_key : $asset_key,
+				'parent_asset_key' => $parent_asset_key,
+				'is_original'      => $is_original,
+			];
+		}
+
+		if ( empty( $normalized_assets ) ) {
+			return [
+				'success' => true,
+				'results' => $results,
+			];
+		}
+
+		$grouped_assets = [];
+		foreach ( $normalized_assets as $asset ) {
+			$path      = trim( (string) ( $asset['path'] ?? '' ) );
+			$protected = ! empty( $asset['protected'] );
+			$group_key = ( $protected ? '1|' : '0|' ) . $path;
+
+			if ( ! isset( $grouped_assets[ $group_key ] ) ) {
+				$grouped_assets[ $group_key ] = [
+					'path'      => $path,
+					'protected' => $protected,
+					'assets'    => [],
+				];
+			}
+
+			$grouped_assets[ $group_key ]['assets'][] = $asset;
+		}
+
+		foreach ( $grouped_assets as $group ) {
+			if ( ! is_array( $group ) ) {
+				continue;
+			}
+
+			$path           = trim( (string) ( $group['path'] ?? '' ) );
+			$path_protected = ! empty( $group['protected'] );
+			$path_assets    = isset( $group['assets'] ) && is_array( $group['assets'] ) ? $group['assets'] : [];
+			$families       = $this->group_media_upload_assets_by_root( $path_assets );
+			$chunks         = array_chunk( array_values( $families ), self::BULK_UPLOAD_CHUNK_SIZE );
+
+			foreach ( $chunks as $chunk_families ) {
+				$original_assets = [];
+				$variant_assets  = [];
+
+				foreach ( $chunk_families as $family ) {
+					if ( ! is_array( $family ) ) {
+						continue;
+					}
+
+					$original_asset = isset( $family['original'] ) && is_array( $family['original'] ) ? $family['original'] : null;
+					$family_variants = isset( $family['variants'] ) && is_array( $family['variants'] ) ? $family['variants'] : [];
+
+					if ( ! is_array( $original_asset ) ) {
+						foreach ( $family_variants as $variant_asset ) {
+							if ( ! is_array( $variant_asset ) ) {
+								continue;
+							}
+
+							$variant_key = trim( (string) ( $variant_asset['id'] ?? '' ) );
+							if ( '' === $variant_key ) {
+								continue;
+							}
+
+							$results[ $variant_key ] = [
+								'success' => false,
+								'message' => __( 'Original media asset is missing, so size variants could not be uploaded.', 'smooth-cdn-connector' ),
+							];
+						}
+
+						continue;
+					}
+
+					$original_assets[] = $original_asset;
+					$variant_assets    = array_merge( $variant_assets, $family_variants );
+				}
+
+				$original_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $original_assets, $headers );
+				$results          = array_replace( $results, $original_results );
+
+				$variants_to_upload = [];
+				foreach ( $variant_assets as $variant_asset ) {
+					if ( ! is_array( $variant_asset ) ) {
+						continue;
+					}
+
+					$variant_key      = trim( (string) ( $variant_asset['id'] ?? '' ) );
+					$parent_asset_key = trim( (string) ( $variant_asset['parent_asset_key'] ?? '' ) );
+					$parent_result    = '' !== $parent_asset_key && isset( $results[ $parent_asset_key ] ) && is_array( $results[ $parent_asset_key ] )
+						? $results[ $parent_asset_key ]
+						: [];
+					$parent_asset_id  = trim( (string) ( $parent_result['data']['asset_id'] ?? '' ) );
+
+					if ( '' === $parent_asset_id ) {
+						if ( '' !== $variant_key ) {
+							$results[ $variant_key ] = [
+								'success' => false,
+								'message' => __( 'Original media asset failed to upload, so size variants were skipped.', 'smooth-cdn-connector' ),
+							];
+						}
+
+						continue;
+					}
+
+					$variant_asset['parent_asset_id'] = $parent_asset_id;
+					$variants_to_upload[]             = $variant_asset;
+				}
+
+				if ( empty( $variants_to_upload ) ) {
+					continue;
+				}
+
+				$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variants_to_upload, $headers );
+				$results         = array_replace( $results, $variant_results );
+			}
+		}
+
+		return [
+			'success' => true,
+			'results' => $results,
+		];
+	}
+
+	public function build_public_asset_url( string $path, string $filename ): string {
+		$filename = trim( $filename );
+		if ( '' === $filename ) {
+			return '';
+		}
+
+		$custom_subdomain = $this->normalize_custom_subdomain( $this->settings->get( 'custom_subdomain', '' ) );
+		if ( '' !== $custom_subdomain ) {
+			return sprintf(
+				'https://%s.smoothcdn.com%s/%s',
+				rawurlencode( $custom_subdomain ),
+				$this->encode_path_for_public_url( $path ),
+				rawurlencode( $filename )
+			);
+		}
+
+		$user_slug    = trim( (string) $this->settings->get( 'user_slug', '' ) );
+		$project_slug = trim( (string) $this->settings->get( 'project_slug', '' ) );
+
+		if ( '' === $user_slug || '' === $project_slug ) {
+			return '';
+		}
+
+		return sprintf(
+			'https://%s/%s/%s%s/%s',
+			rtrim( self::PUBLIC_CDN_HOST, '/' ),
+			rawurlencode( $user_slug ),
+			rawurlencode( $project_slug ),
+			$this->encode_path_for_public_url( $path ),
+			rawurlencode( $filename )
+		);
+	}
+
+	public function download_asset_to_file( string $url, string $local_file_path, bool $is_protected = false ): array {
+		$url             = trim( $url );
+		$local_file_path = wp_normalize_path( trim( $local_file_path ) );
+
+		if ( '' === $url || '' === $local_file_path ) {
+			return [
+				'success' => false,
+				'message' => __( 'Asset URL or local file path is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$directory = wp_normalize_path( dirname( $local_file_path ) );
+		if ( '' === $directory || '.' === $directory ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not determine local restore directory.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		if ( ! is_dir( $directory ) && ! wp_mkdir_p( $directory ) ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not create local restore directory.', 'smooth-cdn-connector' ),
+				'details' => $directory,
+			];
+		}
+
+		$download_url = $url;
+		if ( $is_protected ) {
+			$project_token = $this->get_cached_project_access_token_value();
+			if ( '' === $project_token ) {
+				return [
+					'success' => false,
+					'message' => __( 'Could not fetch project token for protected asset download.', 'smooth-cdn-connector' ),
+				];
+			}
+
+			$download_url = $this->append_asset_token_to_url( $url, $project_token );
+		}
+
+		$response = $this->request_binary( $download_url );
+
+		if ( empty( $response['success'] ) ) {
+			return $response;
+		}
+
+		$bytes_written = file_put_contents( $local_file_path, (string) ( $response['body'] ?? '' ) );
+		if ( false === $bytes_written ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not write restored asset to the local filesystem.', 'smooth-cdn-connector' ),
+				'details' => $local_file_path,
+			];
+		}
+
+		clearstatcache( true, $local_file_path );
+
+		return [
+			'success' => true,
+			'bytes'   => (int) $bytes_written,
+			'path'    => $local_file_path,
+		];
+	}
+
+	private function request_json( string $method, string $path, array $payload = [], array $headers = [] ): array {
+		if ( 0 === strpos( $path, 'http://' ) || 0 === strpos( $path, 'https://' ) ) {
+			$url  = $path;
+			$host = is_string( wp_parse_url( $url, PHP_URL_HOST ) ) ? (string) wp_parse_url( $url, PHP_URL_HOST ) : self::API_HOST;
+		} else {
+			$is_auth  = $this->is_auth_api_path( $path );
+			$base_url = $is_auth ? self::AUTH_API_BASE_URL : self::API_BASE_URL;
+			$host     = $is_auth ? self::AUTH_API_HOST : self::API_HOST;
+			$base_url = rtrim( $base_url, '/' );
+			$path     = '/' . ltrim( $path, '/' );
+
+			if ( '/api' === substr( $base_url, -4 ) && 0 === strpos( $path, '/api/' ) ) {
+				$path = substr( $path, 4 );
+			} elseif ( ! $is_auth && 0 === strpos( $path, '/api/' ) ) {
+				$path = substr( $path, 4 );
+			}
+
+			$url = $base_url . $path;
+		}
+
+		$headers = $this->apply_local_host_header_if_needed( $headers, $url, $host );
+		$args = [
+			'method'  => strtoupper( $method ),
+			'timeout' => 20,
+			'headers' => array_merge(
+				[
+					'Accept'     => 'application/json',
+					'User-Agent' => $this->build_http_user_agent(),
+				],
+				$headers
+			),
+		];
+
+		if ( ! empty( $payload ) ) {
+			$args['body']                    = wp_json_encode( $payload );
+			$args['headers']['Content-Type'] = 'application/json';
+		}
+
+		$response = wp_remote_request( $url, $args );
+
+		if ( $response instanceof WP_Error ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth CDN request failed.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'data'    => [],
+				'details' => $response->get_error_message(),
+			];
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$body = (string) wp_remote_retrieve_body( $response );
+		$data = json_decode( $body, true );
+		$data = is_array( $data ) ? $data : [];
+
+		if ( $code < 200 || $code >= 300 ) {
+			return [
+				'success' => false,
+				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth CDN request failed.', 'smooth-cdn-connector' ) ),
+				'code'    => $code,
+				'data'    => $data,
+				'details' => $this->response_body_snippet( $body ),
+			];
+		}
+
+		return [
+			'success' => true,
+			'code'    => $code,
+			'data'    => $data,
+		];
+	}
+
+	private function request_multipart( string $method, string $url, array $fields, array $headers = [] ): array {
+		$payload  = $this->build_multipart_request_payload( $fields, $headers );
+		$response = wp_remote_request(
+			$url,
+			[
+				'method'  => strtoupper( $method ),
+				'timeout' => 30,
+				'headers' => (array) ( $payload['headers'] ?? [] ),
+				'body'    => (string) ( $payload['body'] ?? '' ),
+			]
+		);
+
+		if ( $response instanceof WP_Error ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth CDN upload failed.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'data'    => [],
+				'details' => $response->get_error_message(),
+			];
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$body = (string) wp_remote_retrieve_body( $response );
+		$data = json_decode( $body, true );
+		$data = is_array( $data ) ? $data : [];
+
+		if ( $code < 200 || $code >= 300 ) {
+			return [
+				'success' => false,
+				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth CDN upload failed.', 'smooth-cdn-connector' ) ),
+				'code'    => $code,
+				'data'    => $data,
+				'details' => $this->response_body_snippet( $body ),
+			];
+		}
+
+		return [
+			'success' => true,
+			'code'    => $code,
+			'data'    => $data,
+		];
+	}
+
+	private function request_binary( string $url, array $headers = [] ): array {
+		$host    = is_string( wp_parse_url( $url, PHP_URL_HOST ) ) ? (string) wp_parse_url( $url, PHP_URL_HOST ) : self::PUBLIC_CDN_HOST;
+		$headers = $this->apply_local_host_header_if_needed( $headers, $url, $host );
+		$response = wp_remote_request(
+			$url,
+			[
+				'method'  => 'GET',
+				'timeout' => 30,
+				'headers' => array_merge(
+					[
+						'Accept'     => '*/*',
+						'User-Agent' => $this->build_http_user_agent(),
+					],
+					$headers
+				),
+			]
+		);
+
+		if ( $response instanceof WP_Error ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not download asset from Smooth CDN.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'details' => $response->get_error_message(),
+			];
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$body = (string) wp_remote_retrieve_body( $response );
+
+		if ( $code < 200 || $code >= 300 ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not download asset from Smooth CDN.', 'smooth-cdn-connector' ),
+				'code'    => $code,
+				'details' => $this->response_body_snippet( $body ),
+			];
+		}
+
+		return [
+			'success' => true,
+			'code'    => $code,
+			'body'    => $body,
+		];
+	}
+
+	private function build_multipart_request_payload( array $fields, array $headers = [] ): array {
+		$boundary = '----smoothcc' . wp_generate_password( 20, false, false );
+		$body     = '';
+
+		foreach ( $fields as $field ) {
+			if ( ! is_array( $field ) || empty( $field['name'] ) ) {
+				continue;
+			}
+
+			$body .= "--{$boundary}\r\n";
+			$body .= 'Content-Disposition: form-data; name="' . (string) $field['name'] . '"';
+
+			if ( isset( $field['filename'] ) ) {
+				$body .= '; filename="' . (string) $field['filename'] . "\"\r\n";
+				$body .= 'Content-Type: ' . (string) ( $field['type'] ?? 'application/octet-stream' ) . "\r\n\r\n";
+				$body .= (string) ( $field['contents'] ?? '' ) . "\r\n";
+				continue;
+			}
+
+			$body .= "\r\n\r\n" . (string) ( $field['contents'] ?? '' ) . "\r\n";
+		}
+
+		$body .= "--{$boundary}--\r\n";
+
+		return [
+			'headers' => array_merge(
+				[
+					'Accept'       => 'application/json',
+					'Content-Type' => 'multipart/form-data; boundary=' . $boundary,
+					'User-Agent'   => $this->build_http_user_agent(),
+				],
+				$headers
+			),
+			'body' => $body,
+		];
+	}
+
+	private function build_http_user_agent(): string {
+		$version = defined( 'SMOOTH_CDN_CONNECTOR_VERSION' ) ? (string) SMOOTH_CDN_CONNECTOR_VERSION : 'dev';
+		$home    = trim( (string) home_url( '/' ) );
+
+		return sprintf( 'Smooth-CDN-Connector/%s; %s', $version, $home );
+	}
+
+	private function build_project_name_from_domain(): string {
+		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$host = '' === $host ? 'wordpress-site' : preg_replace( '/^www\./', '', strtolower( $host ) );
+
+		return sprintf( 'CDN Connector - %s', $host );
+	}
+
+	private function extract_project_id( array $project_data ): string {
+		$candidates = [
+			$project_data['id'] ?? '',
+			$project_data['project_id'] ?? '',
+			$project_data['projectId'] ?? '',
+			$project_data['uuid'] ?? '',
+		];
+
+		if ( isset( $project_data['project'] ) && is_array( $project_data['project'] ) ) {
+			$candidates[] = $project_data['project']['id'] ?? '';
+			$candidates[] = $project_data['project']['project_id'] ?? '';
+			$candidates[] = $project_data['project']['projectId'] ?? '';
+			$candidates[] = $project_data['project']['uuid'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) && '' !== trim( (string) $candidate ) ) {
+				return sanitize_text_field( (string) $candidate );
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_project_slug_from_payload( array $project_data, array $status_data = [] ): string {
+		$candidates = [
+			$project_data['slug'] ?? '',
+			$project_data['project_slug'] ?? '',
+			$status_data['project_slug'] ?? '',
+		];
+
+		if ( isset( $project_data['project'] ) && is_array( $project_data['project'] ) ) {
+			$candidates[] = $project_data['project']['slug'] ?? '';
+			$candidates[] = $project_data['project']['project_slug'] ?? '';
+		}
+
+		if ( isset( $status_data['project'] ) && is_array( $status_data['project'] ) ) {
+			$candidates[] = $status_data['project']['slug'] ?? '';
+			$candidates[] = $status_data['project']['project_slug'] ?? '';
+		}
+
+		if ( isset( $status_data['currentProject'] ) && is_array( $status_data['currentProject'] ) ) {
+			$candidates[] = $status_data['currentProject']['slug'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			$slug = $this->normalize_public_slug( $candidate );
+			if ( '' !== $slug ) {
+				return $slug;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_public_user_slug_from_status( array $status_data ): string {
+		$candidates = [
+			$status_data['user_slug'] ?? '',
+			$status_data['slug'] ?? '',
+			$status_data['username'] ?? '',
+			$status_data['handle'] ?? '',
+		];
+
+		if ( isset( $status_data['user'] ) && is_array( $status_data['user'] ) ) {
+			$candidates[] = $status_data['user']['slug'] ?? '';
+			$candidates[] = $status_data['user']['username'] ?? '';
+			$candidates[] = $status_data['user']['handle'] ?? '';
+			$candidates[] = $status_data['user']['user_slug'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			$slug = $this->normalize_public_slug( $candidate );
+			if ( '' !== $slug ) {
+				return $slug;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_custom_subdomain( array $project_data = [], array $status_data = [] ): string {
+		$candidates = [
+			$project_data['customSubdomain'] ?? '',
+			$project_data['custom_subdomain'] ?? '',
+			$status_data['customSubdomain'] ?? '',
+			$status_data['custom_subdomain'] ?? '',
+		];
+
+		if ( isset( $project_data['project'] ) && is_array( $project_data['project'] ) ) {
+			$candidates[] = $project_data['project']['customSubdomain'] ?? '';
+			$candidates[] = $project_data['project']['custom_subdomain'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			$custom_subdomain = $this->normalize_custom_subdomain( $candidate );
+			if ( '' !== $custom_subdomain ) {
+				return $custom_subdomain;
+			}
+		}
+
+		return '';
+	}
+
+	private function normalize_custom_subdomain( $value ): string {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$raw = strtolower( trim( sanitize_text_field( (string) $value ) ) );
+		if ( '' === $raw ) {
+			return '';
+		}
+
+		$raw = preg_replace( '#^https?://#', '', $raw );
+		$raw = preg_replace( '#\.smoothcdn\.com/?$#', '', $raw );
+		$raw = trim( (string) $raw, " \t\n\r\0\x0B./" );
+		if ( '' === $raw ) {
+			return '';
+		}
+
+		$normalized = preg_replace( '/[^a-z0-9-]+/', '-', $raw );
+		$normalized = trim( (string) $normalized, '-' );
+		if ( '' === $normalized ) {
+			return '';
+		}
+
+		return substr( $normalized, 0, 63 );
+	}
+
+	private function extract_user_plan( array $status_data ): string {
+		$candidates = [
+			$status_data['plan'] ?? '',
+		];
+
+		if ( isset( $status_data['user'] ) && is_array( $status_data['user'] ) ) {
+			$candidates[] = $status_data['user']['plan'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_numeric( $candidate ) ) {
+				return (int) $candidate > 0 ? 'paid' : 'free';
+			}
+
+			if ( is_scalar( $candidate ) ) {
+				$value = strtolower( trim( (string) $candidate ) );
+				if ( '' !== $value ) {
+					return $value;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_user_id( array $status_data ): string {
+		$candidates = [
+			$status_data['user_id'] ?? '',
+			$status_data['id'] ?? '',
+		];
+
+		if ( isset( $status_data['user'] ) && is_array( $status_data['user'] ) ) {
+			$candidates[] = $status_data['user']['id'] ?? '';
+			$candidates[] = $status_data['user']['user_id'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) ) {
+				$value = trim( (string) $candidate );
+				if ( '' !== $value ) {
+					return sanitize_text_field( $value );
+				}
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_assets_per_project( array $status_data ): string {
+		$candidates = [
+			$status_data['assetsPerProject'] ?? '',
+			$status_data['assets_per_project'] ?? '',
+		];
+
+		if ( isset( $status_data['limits'] ) && is_array( $status_data['limits'] ) ) {
+			$candidates[] = $status_data['limits']['assetsPerProject'] ?? '';
+			$candidates[] = $status_data['limits']['assets_per_project'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) ) {
+				$value = trim( (string) $candidate );
+				if ( '' !== $value ) {
+					return sanitize_text_field( $value );
+				}
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_asset_id_from_upload_payload( array $data ): string {
+		$candidates = [
+			$data['id'] ?? '',
+			$data['asset_id'] ?? '',
+			$data['assetId'] ?? '',
+			$data['uuid'] ?? '',
+		];
+
+		if ( isset( $data['asset'] ) && is_array( $data['asset'] ) ) {
+			$candidates[] = $data['asset']['id'] ?? '';
+			$candidates[] = $data['asset']['asset_id'] ?? '';
+			$candidates[] = $data['asset']['assetId'] ?? '';
+		}
+
+		if ( isset( $data['data'] ) && is_array( $data['data'] ) ) {
+			$candidates[] = $data['data']['id'] ?? '';
+			$candidates[] = $data['data']['asset_id'] ?? '';
+			$candidates[] = $data['data']['assetId'] ?? '';
+		}
+
+		if ( isset( $data['response'] ) && is_array( $data['response'] ) ) {
+			$candidates[] = $data['response']['id'] ?? '';
+			$candidates[] = $data['response']['asset_id'] ?? '';
+			$candidates[] = $data['response']['assetId'] ?? '';
+			$candidates[] = $data['response']['uuid'] ?? '';
+
+			if ( isset( $data['response']['asset'] ) && is_array( $data['response']['asset'] ) ) {
+				$candidates[] = $data['response']['asset']['id'] ?? '';
+				$candidates[] = $data['response']['asset']['asset_id'] ?? '';
+				$candidates[] = $data['response']['asset']['assetId'] ?? '';
+				$candidates[] = $data['response']['asset']['uuid'] ?? '';
+			}
+
+			if ( isset( $data['response']['data'] ) && is_array( $data['response']['data'] ) ) {
+				$candidates[] = $data['response']['data']['id'] ?? '';
+				$candidates[] = $data['response']['data']['asset_id'] ?? '';
+				$candidates[] = $data['response']['data']['assetId'] ?? '';
+				$candidates[] = $data['response']['data']['uuid'] ?? '';
+
+				if ( isset( $data['response']['data']['asset'] ) && is_array( $data['response']['data']['asset'] ) ) {
+					$candidates[] = $data['response']['data']['asset']['id'] ?? '';
+					$candidates[] = $data['response']['data']['asset']['asset_id'] ?? '';
+					$candidates[] = $data['response']['data']['asset']['assetId'] ?? '';
+					$candidates[] = $data['response']['data']['asset']['uuid'] ?? '';
+				}
+			}
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) && '' !== trim( (string) $candidate ) ) {
+				return sanitize_text_field( (string) $candidate );
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_project_access_token_from_payload( array $project_data ): string {
+		$candidates = [
+			$project_data['access_token'] ?? '',
+			$project_data['accessToken'] ?? '',
+			$project_data['token'] ?? '',
+			$project_data['api_key'] ?? '',
+			$project_data['apiKey'] ?? '',
+			$project_data['project_token'] ?? '',
+			$project_data['projectToken'] ?? '',
+		];
+
+		foreach ( [ 'project', 'data', 'credentials', 'auth' ] as $nested_source ) {
+			if ( ! isset( $project_data[ $nested_source ] ) || ! is_array( $project_data[ $nested_source ] ) ) {
+				continue;
+			}
+
+			$nested       = $project_data[ $nested_source ];
+			$candidates[] = $nested['access_token'] ?? '';
+			$candidates[] = $nested['accessToken'] ?? '';
+			$candidates[] = $nested['token'] ?? '';
+			$candidates[] = $nested['api_key'] ?? '';
+			$candidates[] = $nested['apiKey'] ?? '';
+			$candidates[] = $nested['project_token'] ?? '';
+			$candidates[] = $nested['projectToken'] ?? '';
+		}
+
+		if ( isset( $project_data['tokens'] ) && is_array( $project_data['tokens'] ) ) {
+			foreach ( $project_data['tokens'] as $token_item ) {
+				if ( is_scalar( $token_item ) ) {
+					$candidates[] = $token_item;
+				}
+			}
+		}
+
+		if ( isset( $project_data['keys'] ) && is_array( $project_data['keys'] ) ) {
+			foreach ( $project_data['keys'] as $key_item ) {
+				if ( is_scalar( $key_item ) ) {
+					$candidates[] = $key_item;
+					continue;
+				}
+
+				if ( ! is_array( $key_item ) ) {
+					continue;
+				}
+
+				$candidates[] = $key_item['access_token'] ?? '';
+				$candidates[] = $key_item['accessToken'] ?? '';
+				$candidates[] = $key_item['token'] ?? '';
+				$candidates[] = $key_item['api_key'] ?? '';
+				$candidates[] = $key_item['apiKey'] ?? '';
+				$candidates[] = $key_item['key'] ?? '';
+				$candidates[] = $key_item['value'] ?? '';
+			}
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$token = trim( (string) $candidate );
+			if ( '' !== $token ) {
+				return $token;
+			}
+		}
+
+		return '';
+	}
+
+	private function prepare_media_upload_chunk( array $chunk ): array {
+		$prepared_assets = [];
+		$results         = [];
+
+		foreach ( $chunk as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_key = isset( $asset['id'] ) ? (string) $asset['id'] : '';
+			$file_path = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
+
+			if ( '' === $asset_key || '' === $file_path || ! is_file( $file_path ) ) {
+				if ( '' !== $asset_key ) {
+					$results[ $asset_key ] = [
+						'success' => false,
+						'message' => __( 'Media file is missing or invalid.', 'smooth-cdn-connector' ),
+					];
+				}
+				continue;
+			}
+
+			$contents = file_get_contents( $file_path );
+			if ( false === $contents ) {
+				$results[ $asset_key ] = [
+					'success' => false,
+					'message' => __( 'Could not read local media file.', 'smooth-cdn-connector' ),
+				];
+				continue;
+			}
+
+			$asset['contents'] = $contents;
+			$prepared_assets[] = $asset;
+		}
+
+		return [
+			'assets'  => $prepared_assets,
+			'results' => $results,
+		];
+	}
+
+	private function build_bulk_media_upload_fields( string $project_id, string $path, bool $protected, array $assets ): array {
+		$fields = [
+			[
+				'name'     => 'projectId',
+				'contents' => $project_id,
+			],
+			[
+				'name'     => 'path',
+				'contents' => $path,
+			],
+			[
+				'name'     => 'protected',
+				'contents' => $protected ? '1' : '0',
+			],
+			[
+				'name'     => 'force',
+				'contents' => '0',
+			],
+		];
+
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$parent_asset_id = trim( (string) ( $asset['parent_asset_id'] ?? '' ) );
+
+			$fields[] = [
+				'name'     => 'parent_asset_id',
+				'contents' => $parent_asset_id,
+			];
+
+			$fields[] = [
+				'name'     => 'assets',
+				'filename' => (string) ( $asset['filename'] ?? 'asset.bin' ),
+				'type'     => (string) ( $asset['mime_type'] ?? 'application/octet-stream' ),
+				'contents' => (string) ( $asset['contents'] ?? '' ),
+			];
+		}
+
+		return $fields;
+	}
+
+	private function group_media_upload_assets_by_root( array $assets ): array {
+		$families = [];
+
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_key        = trim( (string) ( $asset['id'] ?? '' ) );
+			$root_asset_key   = trim( (string) ( $asset['root_asset_key'] ?? '' ) );
+			$parent_asset_key = trim( (string) ( $asset['parent_asset_key'] ?? '' ) );
+			$family_key       = '' !== $root_asset_key ? $root_asset_key : $asset_key;
+
+			if ( '' === $family_key ) {
+				continue;
+			}
+
+			if ( ! isset( $families[ $family_key ] ) ) {
+				$families[ $family_key ] = [
+					'root_asset_key' => $family_key,
+					'original'       => null,
+					'variants'       => [],
+				];
+			}
+
+			if ( '' === $parent_asset_key || $family_key === $asset_key ) {
+				$families[ $family_key ]['original'] = $asset;
+				continue;
+			}
+
+			$families[ $family_key ]['variants'][] = $asset;
+		}
+
+		return $families;
+	}
+
+	private function upload_media_assets_request_chunk( string $project_id, string $path, bool $protected, array $assets, array $headers ): array {
+		$prepared_chunk = $this->prepare_media_upload_chunk( $assets );
+		if ( empty( $prepared_chunk['assets'] ) ) {
+			return isset( $prepared_chunk['results'] ) && is_array( $prepared_chunk['results'] ) ? $prepared_chunk['results'] : [];
+		}
+
+		$results  = isset( $prepared_chunk['results'] ) && is_array( $prepared_chunk['results'] ) ? $prepared_chunk['results'] : [];
+		$fields   = $this->build_bulk_media_upload_fields( $project_id, $path, $protected, $prepared_chunk['assets'] );
+		$response = $this->request_multipart( 'POST', self::CDN_UPLOAD_URL, $fields, $headers );
+
+		if ( empty( $response['success'] ) ) {
+			foreach ( $prepared_chunk['assets'] as $chunk_asset ) {
+				$asset_key = (string) ( $chunk_asset['id'] ?? '' );
+				if ( '' === $asset_key ) {
+					continue;
+				}
+
+				$results[ $asset_key ] = [
+					'success' => false,
+					'message' => (string) ( $response['message'] ?? __( 'Could not upload media item to Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'details' => (string) ( $response['details'] ?? '' ),
+				];
+			}
+
+			return $results;
+		}
+
+		$payload             = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_chunk['assets'] );
+		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_chunk['assets'] );
+
+		foreach ( $prepared_chunk['assets'] as $chunk_asset ) {
+			$asset_key = (string) ( $chunk_asset['id'] ?? '' );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$asset_id = (string) ( $asset_ids_by_key[ $asset_key ] ?? '' );
+			if ( '' === $asset_id ) {
+				$error_payload = isset( $asset_errors_by_key[ $asset_key ] ) && is_array( $asset_errors_by_key[ $asset_key ] )
+					? $asset_errors_by_key[ $asset_key ]
+					: [];
+
+				$results[ $asset_key ] = [
+					'success' => false,
+					'message' => (string) ( $error_payload['message'] ?? __( 'Media uploaded but could not read asset identifier from bulk upload response.', 'smooth-cdn-connector' ) ),
+					'details' => (string) ( $error_payload['details'] ?? $this->response_body_snippet( wp_json_encode( $payload ) ) ),
+				];
+				continue;
+			}
+
+			$results[ $asset_key ] = [
+				'success' => true,
+				'message' => __( 'Media uploaded successfully.', 'smooth-cdn-connector' ),
+				'data'    => [
+					'asset_id'   => $asset_id,
+					'public_url' => $this->build_public_asset_url( $path, (string) ( $chunk_asset['filename'] ?? '' ) ),
+				],
+			];
+		}
+
+		return $results;
+	}
+
+	private function extract_bulk_media_asset_ids_from_upload_payload( array $payload, array $chunk ): array {
+		$asset_ids_by_key = $this->extract_bulk_media_asset_ids_from_payload_rows( $payload, $chunk );
+
+		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
+			$asset_ids_by_key = array_replace(
+				$asset_ids_by_key,
+				$this->extract_bulk_media_asset_ids_from_payload_rows( $payload['data'], $chunk )
+			);
+		}
+
+		return $asset_ids_by_key;
+	}
+
+	private function extract_bulk_media_asset_errors_from_upload_payload( array $payload, array $chunk ): array {
+		$errors_by_key = $this->extract_bulk_media_asset_errors_from_payload_rows( $payload, $chunk );
+
+		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
+			$errors_by_key = array_replace(
+				$errors_by_key,
+				$this->extract_bulk_media_asset_errors_from_payload_rows( $payload['data'], $chunk )
+			);
+		}
+
+		return $errors_by_key;
+	}
+
+	private function extract_bulk_media_asset_ids_from_payload_rows( array $payload, array $chunk ): array {
+		$rows                   = $this->extract_bulk_upload_rows_from_payload( $payload );
+		$asset_keys_by_location = [];
+		$asset_keys_by_file     = [];
+		$all_asset_keys         = [];
+		$remaining_keys         = [];
+
+		foreach ( $chunk as $chunk_asset ) {
+			if ( ! is_array( $chunk_asset ) ) {
+				continue;
+			}
+
+			$asset_key = trim( (string) ( $chunk_asset['id'] ?? '' ) );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$all_asset_keys[] = $asset_key;
+			$remaining_keys[] = $asset_key;
+
+			$location_key = $this->build_asset_upload_location_key(
+				(string) ( $chunk_asset['path'] ?? '' ),
+				(string) ( $chunk_asset['filename'] ?? '' )
+			);
+			if ( '' !== $location_key ) {
+				if ( ! isset( $asset_keys_by_location[ $location_key ] ) ) {
+					$asset_keys_by_location[ $location_key ] = [];
+				}
+
+				$asset_keys_by_location[ $location_key ][] = $asset_key;
+			}
+
+			$filename_key = $this->normalize_upload_filename_key( (string) ( $chunk_asset['filename'] ?? '' ) );
+			if ( '' === $filename_key ) {
+				continue;
+			}
+
+			if ( ! isset( $asset_keys_by_file[ $filename_key ] ) ) {
+				$asset_keys_by_file[ $filename_key ] = [];
+			}
+
+			$asset_keys_by_file[ $filename_key ][] = $asset_key;
+		}
+
+		$result = [];
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+
+			$asset_id = $this->extract_asset_id_from_upload_payload( $row );
+			if ( '' === $asset_id ) {
+				continue;
+			}
+
+			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$result[ $asset_key ] = $asset_id;
+		}
+
+		if ( count( $remaining_keys ) === 1 ) {
+			$fallback_asset_id = $this->extract_asset_id_from_upload_payload( $payload );
+			$fallback_key      = (string) reset( $remaining_keys );
+
+			if ( '' !== $fallback_asset_id && '' !== $fallback_key && ! isset( $result[ $fallback_key ] ) ) {
+				$result[ $fallback_key ] = $fallback_asset_id;
+			}
+		}
+
+		return $result;
+	}
+
+	private function extract_bulk_media_asset_errors_from_payload_rows( array $payload, array $chunk ): array {
+		$rows                   = $this->extract_bulk_upload_rows_from_payload( $payload );
+		$asset_keys_by_location = [];
+		$asset_keys_by_file     = [];
+		$all_asset_keys         = [];
+		$remaining_keys         = [];
+
+		foreach ( $chunk as $chunk_asset ) {
+			if ( ! is_array( $chunk_asset ) ) {
+				continue;
+			}
+
+			$asset_key = trim( (string) ( $chunk_asset['id'] ?? '' ) );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$all_asset_keys[] = $asset_key;
+			$remaining_keys[] = $asset_key;
+
+			$location_key = $this->build_asset_upload_location_key(
+				(string) ( $chunk_asset['path'] ?? '' ),
+				(string) ( $chunk_asset['filename'] ?? '' )
+			);
+			if ( '' !== $location_key ) {
+				if ( ! isset( $asset_keys_by_location[ $location_key ] ) ) {
+					$asset_keys_by_location[ $location_key ] = [];
+				}
+
+				$asset_keys_by_location[ $location_key ][] = $asset_key;
+			}
+
+			$filename_key = $this->normalize_upload_filename_key( (string) ( $chunk_asset['filename'] ?? '' ) );
+			if ( '' === $filename_key ) {
+				continue;
+			}
+
+			if ( ! isset( $asset_keys_by_file[ $filename_key ] ) ) {
+				$asset_keys_by_file[ $filename_key ] = [];
+			}
+
+			$asset_keys_by_file[ $filename_key ][] = $asset_key;
+		}
+
+		$result = [];
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || ! $this->is_failed_upload_row( $row ) ) {
+				continue;
+			}
+
+			$error_message = $this->extract_failed_upload_row_message( $row );
+			if ( '' === $error_message ) {
+				continue;
+			}
+
+			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$result[ $asset_key ] = [
+				'message' => $error_message,
+				'details' => '',
+			];
+		}
+
+		return $result;
+	}
+
+	private function extract_bulk_upload_rows_from_payload( array $payload ): array {
+		$rows = [];
+
+		if ( $this->is_list_array( $payload ) ) {
+			foreach ( $payload as $row ) {
+				if ( is_array( $row ) ) {
+					$rows[] = $row;
+				} elseif ( is_scalar( $row ) && '' !== trim( (string) $row ) ) {
+					$rows[] = [
+						'id' => trim( (string) $row ),
+					];
+				}
+			}
+		}
+
+		foreach ( [ 'assets', 'items', 'results', 'uploaded', 'files', 'data', 'assetIds', 'asset_ids', 'ids' ] as $key ) {
+			if ( ! isset( $payload[ $key ] ) || ! is_array( $payload[ $key ] ) ) {
+				continue;
+			}
+
+			$value = $payload[ $key ];
+
+			if ( $this->is_list_array( $value ) ) {
+				foreach ( $value as $row ) {
+					if ( is_array( $row ) ) {
+						$rows[] = $row;
+					} elseif ( is_scalar( $row ) && '' !== trim( (string) $row ) ) {
+						$rows[] = [
+							'id' => trim( (string) $row ),
+						];
+					}
+				}
+
+				continue;
+			}
+
+			foreach ( $value as $map_key => $map_value ) {
+				if ( ! is_scalar( $map_value ) || '' === trim( (string) $map_value ) ) {
+					continue;
+				}
+
+				$row = [
+					'id' => trim( (string) $map_value ),
+				];
+
+				if ( is_string( $map_key ) && '' !== trim( $map_key ) ) {
+					$row['filename'] = trim( $map_key );
+				}
+
+				$rows[] = $row;
+			}
+
+			if ( '' !== $this->extract_asset_id_from_upload_payload( $value ) ) {
+				$rows[] = $value;
+			}
+		}
+
+		if ( isset( $payload['asset'] ) && is_array( $payload['asset'] ) ) {
+			$rows[] = $payload['asset'];
+		}
+
+		if ( empty( $rows ) && '' !== $this->extract_asset_id_from_upload_payload( $payload ) ) {
+			$rows[] = $payload;
+		}
+
+		return $rows;
+	}
+
+	private function resolve_chunk_asset_key_for_upload_row( array $row, array $all_asset_keys, array &$asset_keys_by_location, array &$asset_keys_by_file, array &$remaining_keys ): string {
+		$asset_key_candidate = isset( $row['id'] ) && is_scalar( $row['id'] ) ? trim( (string) $row['id'] ) : '';
+		if ( '' !== $asset_key_candidate && in_array( $asset_key_candidate, $all_asset_keys, true ) ) {
+			$this->remove_asset_key_from_remaining_list( $remaining_keys, $asset_key_candidate );
+
+			return $asset_key_candidate;
+		}
+
+		$location_key = $this->extract_upload_row_location_key( $row );
+		if ( '' !== $location_key && ! empty( $asset_keys_by_location[ $location_key ] ) ) {
+			$asset_key = array_shift( $asset_keys_by_location[ $location_key ] );
+			if ( is_string( $asset_key ) && '' !== $asset_key ) {
+				$this->remove_asset_key_from_remaining_list( $remaining_keys, $asset_key );
+
+				return $asset_key;
+			}
+		}
+
+		$filename_key = $this->extract_upload_row_filename_key( $row );
+		if ( '' !== $filename_key && ! empty( $asset_keys_by_file[ $filename_key ] ) ) {
+			$asset_key = array_shift( $asset_keys_by_file[ $filename_key ] );
+			if ( is_string( $asset_key ) && '' !== $asset_key ) {
+				$this->remove_asset_key_from_remaining_list( $remaining_keys, $asset_key );
+
+				return $asset_key;
+			}
+		}
+
+		if ( ! empty( $remaining_keys ) ) {
+			$next_key = array_shift( $remaining_keys );
+
+			return is_string( $next_key ) ? $next_key : '';
+		}
+
+		return '';
+	}
+
+	private function extract_upload_row_location_key( array $row ): string {
+		$path_candidates = [
+			$row['path'] ?? '',
+		];
+		$filename_candidates = [
+			$row['file'] ?? '',
+			$row['file_name'] ?? '',
+			$row['fileName'] ?? '',
+			$row['filename'] ?? '',
+			$row['name'] ?? '',
+			$row['slug'] ?? '',
+		];
+
+		if ( isset( $row['asset'] ) && is_array( $row['asset'] ) ) {
+			$path_candidates[] = $row['asset']['path'] ?? '';
+			$filename_candidates[] = $row['asset']['file'] ?? '';
+			$filename_candidates[] = $row['asset']['file_name'] ?? '';
+			$filename_candidates[] = $row['asset']['fileName'] ?? '';
+			$filename_candidates[] = $row['asset']['filename'] ?? '';
+			$filename_candidates[] = $row['asset']['name'] ?? '';
+			$filename_candidates[] = $row['asset']['slug'] ?? '';
+		}
+
+		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
+			$path_candidates[] = $row['response']['path'] ?? '';
+			$filename_candidates[] = $row['response']['file'] ?? '';
+			$filename_candidates[] = $row['response']['file_name'] ?? '';
+			$filename_candidates[] = $row['response']['fileName'] ?? '';
+			$filename_candidates[] = $row['response']['filename'] ?? '';
+			$filename_candidates[] = $row['response']['name'] ?? '';
+			$filename_candidates[] = $row['response']['slug'] ?? '';
+
+			if ( isset( $row['response']['asset'] ) && is_array( $row['response']['asset'] ) ) {
+				$path_candidates[] = $row['response']['asset']['path'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['file'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['file_name'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['fileName'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['filename'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['name'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['slug'] ?? '';
+			}
+
+			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
+				$path_candidates[] = $row['response']['data']['path'] ?? '';
+				$filename_candidates[] = $row['response']['data']['file'] ?? '';
+				$filename_candidates[] = $row['response']['data']['file_name'] ?? '';
+				$filename_candidates[] = $row['response']['data']['fileName'] ?? '';
+				$filename_candidates[] = $row['response']['data']['filename'] ?? '';
+				$filename_candidates[] = $row['response']['data']['name'] ?? '';
+				$filename_candidates[] = $row['response']['data']['slug'] ?? '';
+
+				if ( isset( $row['response']['data']['asset'] ) && is_array( $row['response']['data']['asset'] ) ) {
+					$path_candidates[] = $row['response']['data']['asset']['path'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['file'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['file_name'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['fileName'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['filename'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['name'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['slug'] ?? '';
+				}
+			}
+		}
+
+		foreach ( $path_candidates as $path_candidate ) {
+			foreach ( $filename_candidates as $filename_candidate ) {
+				if ( ! is_scalar( $path_candidate ) || ! is_scalar( $filename_candidate ) ) {
+					continue;
+				}
+
+				$location_key = $this->build_asset_upload_location_key( (string) $path_candidate, (string) $filename_candidate );
+				if ( '' !== $location_key ) {
+					return $location_key;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_upload_row_filename_key( array $row ): string {
+		$candidates = [
+			$row['file'] ?? '',
+			$row['file_name'] ?? '',
+			$row['fileName'] ?? '',
+			$row['filename'] ?? '',
+			$row['name'] ?? '',
+			$row['slug'] ?? '',
+			$row['path'] ?? '',
+		];
+
+		if ( isset( $row['asset'] ) && is_array( $row['asset'] ) ) {
+			$candidates[] = $row['asset']['file'] ?? '';
+			$candidates[] = $row['asset']['file_name'] ?? '';
+			$candidates[] = $row['asset']['fileName'] ?? '';
+			$candidates[] = $row['asset']['filename'] ?? '';
+			$candidates[] = $row['asset']['name'] ?? '';
+			$candidates[] = $row['asset']['slug'] ?? '';
+			$candidates[] = $row['asset']['path'] ?? '';
+		}
+
+		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
+			$candidates[] = $row['response']['file'] ?? '';
+			$candidates[] = $row['response']['file_name'] ?? '';
+			$candidates[] = $row['response']['fileName'] ?? '';
+			$candidates[] = $row['response']['filename'] ?? '';
+			$candidates[] = $row['response']['name'] ?? '';
+			$candidates[] = $row['response']['slug'] ?? '';
+			$candidates[] = $row['response']['path'] ?? '';
+
+			if ( isset( $row['response']['asset'] ) && is_array( $row['response']['asset'] ) ) {
+				$candidates[] = $row['response']['asset']['file'] ?? '';
+				$candidates[] = $row['response']['asset']['file_name'] ?? '';
+				$candidates[] = $row['response']['asset']['fileName'] ?? '';
+				$candidates[] = $row['response']['asset']['filename'] ?? '';
+				$candidates[] = $row['response']['asset']['name'] ?? '';
+				$candidates[] = $row['response']['asset']['slug'] ?? '';
+				$candidates[] = $row['response']['asset']['path'] ?? '';
+			}
+
+			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
+				$candidates[] = $row['response']['data']['file'] ?? '';
+				$candidates[] = $row['response']['data']['file_name'] ?? '';
+				$candidates[] = $row['response']['data']['fileName'] ?? '';
+				$candidates[] = $row['response']['data']['filename'] ?? '';
+				$candidates[] = $row['response']['data']['name'] ?? '';
+				$candidates[] = $row['response']['data']['slug'] ?? '';
+				$candidates[] = $row['response']['data']['path'] ?? '';
+
+				if ( isset( $row['response']['data']['asset'] ) && is_array( $row['response']['data']['asset'] ) ) {
+					$candidates[] = $row['response']['data']['asset']['file'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['file_name'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['fileName'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['filename'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['name'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['slug'] ?? '';
+					$candidates[] = $row['response']['data']['asset']['path'] ?? '';
+				}
+			}
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$normalized = $this->normalize_upload_filename_key( (string) $candidate );
+			if ( '' !== $normalized ) {
+				return $normalized;
+			}
+		}
+
+		return '';
+	}
+
+	private function build_asset_upload_location_key( string $path, string $filename ): string {
+		$filename_key = $this->normalize_upload_filename_key( $filename );
+		if ( '' === $filename_key ) {
+			return '';
+		}
+
+		$path = trim( str_replace( '\\', '/', $path ) );
+		if ( '' !== $path && $filename_key === $this->normalize_upload_filename_key( $path ) ) {
+			$path = dirname( $path );
+		}
+
+		$path = trim( $path, '/' );
+		$path = '.' === $path ? '' : strtolower( $path );
+
+		return $path . '|' . $filename_key;
+	}
+
+	private function normalize_upload_filename_key( string $filename ): string {
+		$filename = trim( str_replace( '\\', '/', $filename ) );
+		if ( '' === $filename ) {
+			return '';
+		}
+
+		$filename = basename( $filename );
+		$filename = trim( $filename );
+
+		if ( '' === $filename ) {
+			return '';
+		}
+
+		return strtolower( $filename );
+	}
+
+	private function is_failed_upload_row( array $row ): bool {
+		$status = isset( $row['status'] ) && is_numeric( $row['status'] ) ? (int) $row['status'] : 0;
+		if ( $status >= 400 ) {
+			return true;
+		}
+
+		if ( array_key_exists( 'success', $row ) && empty( $row['success'] ) ) {
+			return true;
+		}
+
+		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
+			$response = $row['response'];
+			if ( array_key_exists( 'success', $response ) && empty( $response['success'] ) ) {
+				return true;
+			}
+
+			if ( '' !== $this->extract_failed_upload_row_message( $response ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function extract_failed_upload_row_message( array $row ): string {
+		$candidates = [
+			$row['error'] ?? '',
+			$row['message'] ?? '',
+		];
+
+		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
+			$candidates[] = $row['response']['error'] ?? '';
+			$candidates[] = $row['response']['message'] ?? '';
+
+			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
+				$candidates[] = $row['response']['data']['error'] ?? '';
+				$candidates[] = $row['response']['data']['message'] ?? '';
+			}
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$message = trim( sanitize_text_field( (string) $candidate ) );
+			if ( '' !== $message ) {
+				return $message;
+			}
+		}
+
+		return '';
+	}
+
+	private function remove_asset_key_from_remaining_list( array &$remaining_keys, string $asset_key ): void {
+		foreach ( $remaining_keys as $index => $remaining_key ) {
+			if ( ! is_string( $remaining_key ) || $remaining_key !== $asset_key ) {
+				continue;
+			}
+
+			unset( $remaining_keys[ $index ] );
+			$remaining_keys = array_values( $remaining_keys );
+
+			return;
+		}
+	}
+
+	private function is_list_array( array $value ): bool {
+		if ( function_exists( 'array_is_list' ) ) {
+			return array_is_list( $value );
+		}
+
+		$expected_key = 0;
+		foreach ( array_keys( $value ) as $actual_key ) {
+			if ( $expected_key !== $actual_key ) {
+				return false;
+			}
+
+			++$expected_key;
+		}
+
+		return true;
+	}
+
+	private function extract_http_error_message_from_payload( array $payload, string $fallback ): string {
+		$candidates = [
+			$payload['message'] ?? '',
+			$payload['error'] ?? '',
+		];
+
+		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
+			$candidates[] = $payload['data']['message'] ?? '';
+			$candidates[] = $payload['data']['error'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) ) {
+				$value = trim( (string) $candidate );
+				if ( '' !== $value ) {
+					return sanitize_text_field( $value );
+				}
+			}
+		}
+
+		return $fallback;
+	}
+
+	private function normalize_public_slug( $value ): string {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$raw = trim( sanitize_text_field( (string) $value ) );
+		if ( '' === $raw ) {
+			return '';
+		}
+
+		return sanitize_title( $raw );
+	}
+
+	private function response_body_snippet( string $body ): string {
+		$body = trim( wp_strip_all_tags( $body ) );
+		if ( '' === $body ) {
+			return '';
+		}
+
+		return function_exists( 'mb_substr' ) ? mb_substr( $body, 0, 300 ) : substr( $body, 0, 300 );
+	}
+
+	private function status_cache_transient_key(): string {
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		$token      = $this->settings->get_access_token();
+
+		return self::STATUS_CACHE_TRANSIENT_PREFIX . md5( $project_id . '|' . $token );
+	}
+
+	private function get_cached_project_access_token_value(): string {
+		if ( $this->project_access_token_loaded ) {
+			return is_string( $this->cached_project_access_token ) ? $this->cached_project_access_token : '';
+		}
+
+		$this->project_access_token_loaded = true;
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			$this->cached_project_access_token = '';
+			return '';
+		}
+
+		$token_response = $this->get_project_access_token( $project_id );
+		$this->cached_project_access_token = ! empty( $token_response['success'] )
+			? trim( (string) ( $token_response['access_token'] ?? '' ) )
+			: '';
+
+		return is_string( $this->cached_project_access_token ) ? $this->cached_project_access_token : '';
+	}
+
+	private function append_asset_token_to_url( string $url, string $token ): string {
+		$url   = trim( $url );
+		$token = trim( $token );
+
+		if ( '' === $url || '' === $token ) {
+			return $url;
+		}
+
+		return add_query_arg( 't', $token, $url );
+	}
+
+	private function maybe_update_account_state_from_status( array $status_data ): void {
+		$updates = [];
+
+		$project_slug = $this->extract_project_slug_from_payload( [], $status_data );
+		if ( '' !== $project_slug && $project_slug !== trim( (string) $this->settings->get( 'project_slug', '' ) ) ) {
+			$updates['project_slug'] = $project_slug;
+		}
+
+		$user_slug = $this->extract_public_user_slug_from_status( $status_data );
+		if ( '' !== $user_slug && $user_slug !== trim( (string) $this->settings->get( 'user_slug', '' ) ) ) {
+			$updates['user_slug'] = $user_slug;
+		}
+
+		$custom_subdomain = $this->extract_custom_subdomain( [], $status_data );
+		if ( '' !== $custom_subdomain && $custom_subdomain !== trim( (string) $this->settings->get( 'custom_subdomain', '' ) ) ) {
+			$updates['custom_subdomain'] = $custom_subdomain;
+		}
+
+		$user_plan = $this->extract_user_plan( $status_data );
+		if ( '' !== $user_plan && $user_plan !== trim( (string) $this->settings->get( 'user_plan', '' ) ) ) {
+			$updates['user_plan'] = $user_plan;
+		}
+
+		$user_id = $this->extract_user_id( $status_data );
+		if ( '' !== $user_id && $user_id !== trim( (string) $this->settings->get( 'user_id', '' ) ) ) {
+			$updates['user_id'] = $user_id;
+		}
+
+		$assets_per_project = $this->extract_assets_per_project( $status_data );
+		if ( '' !== $assets_per_project && $assets_per_project !== trim( (string) $this->settings->get( 'assets_per_project', '' ) ) ) {
+			$updates['assets_per_project'] = $assets_per_project;
+		}
+
+		if ( ! empty( $updates ) ) {
+			$this->settings->update( $updates );
+		}
+	}
+
+	private function is_auth_api_path( string $path ): bool {
+		$path = '/' . ltrim( trim( $path ), '/' );
+
+		return 0 === strpos( $path, '/api/auth/' ) || 0 === strpos( $path, '/auth/' );
+	}
+
+	private function apply_local_host_header_if_needed( array $headers, string $url, string $host ): array {
+		$target_host = wp_parse_url( $url, PHP_URL_HOST );
+		$target_host = is_string( $target_host ) ? strtolower( trim( $target_host ) ) : '';
+
+		if ( '' === $target_host || ! in_array( $target_host, [ 'localhost', '127.0.0.1', '::1' ], true ) ) {
+			return $headers;
+		}
+
+		$headers['Host'] = $host;
+
+		return $headers;
+	}
+
+	private function encode_path_for_public_url( string $path ): string {
+		$segments = array_filter(
+			explode( '/', trim( $path ) ),
+			static function ( string $segment ): bool {
+				return '' !== $segment;
+			}
+		);
+
+		if ( empty( $segments ) ) {
+			return '';
+		}
+
+		return '/' . implode(
+			'/',
+			array_map(
+				static function ( string $segment ): string {
+					return rawurlencode( rawurldecode( $segment ) );
+				},
+				$segments
+			)
+		);
+	}
+}
