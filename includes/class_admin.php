@@ -11,7 +11,6 @@ class Admin {
 	private const UNSYNC_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_unsync_progress_';
 	private const PURGE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_purge_progress_';
 	private const RESTORE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_restore_progress_';
-	private const ACCESS_TOKENS_MENU_SLUG = 'smooth-cdn-connector--access-tokens';
 	private const SYNC_PROGRESS_CHUNK_SIZE = 10;
 	private const UNSYNC_PROGRESS_CHUNK_SIZE = 100;
 	private const PURGE_PROGRESS_CHUNK_SIZE = 100;
@@ -46,7 +45,6 @@ class Admin {
 
 		add_action( 'wp_ajax_smoothcc_auth_start', [ $this, 'handle_auth_start' ] );
 		add_action( 'wp_ajax_smoothcc_auth_poll', [ $this, 'handle_auth_poll' ] );
-		add_action( 'wp_ajax_smoothcc_fetch_project_access_token', [ $this, 'handle_fetch_project_access_token' ] );
 		add_action( 'wp_ajax_smoothcc_revoke_access', [ $this, 'handle_ajax_revoke_access' ] );
 		add_action( 'wp_ajax_smoothcc_sync_process_chunk', [ $this, 'handle_sync_process_chunk' ] );
 		add_action( 'wp_ajax_smoothcc_unsync_process_chunk', [ $this, 'handle_unsync_process_chunk' ] );
@@ -204,12 +202,9 @@ class Admin {
 			'smooth-cdn-connector-admin',
 			'smoothccAdmin',
 			[
-				'ajaxUrl'                => admin_url( 'admin-ajax.php' ),
-				'nonce'                  => wp_create_nonce( 'smoothcc_ajax_nonce' ),
-				'pollInterval'           => 1500,
-				'accessTokensMenuSlug'   => self::ACCESS_TOKENS_MENU_SLUG,
-				'projectAccessTokensUrl' => $this->get_project_access_tokens_url(),
-				'hasProtectedAssets'     => $this->has_protected_assets(),
+				'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+				'nonce'        => wp_create_nonce( 'smoothcc_ajax_nonce' ),
+				'pollInterval' => 1500,
 			]
 		);
 	}
@@ -921,21 +916,6 @@ class Admin {
 		<?php
 	}
 
-	public function render_access_tokens_page(): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You are not allowed to perform this action.', 'smooth-cdn-connector' ) );
-		}
-
-		$url = $this->get_project_access_tokens_url();
-		if ( '' === $url ) {
-			$this->flash( 'error', __( 'Project ID is missing.', 'smooth-cdn-connector' ) );
-			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
-			exit;
-		}
-
-		$this->safe_redirect_to_external_url( $url );
-	}
-
 	private function render_connection_summary_table( array $options ): void {
 		$is_connected       = $this->settings->is_connected();
 		$user_plan          = trim( (string) ( $options['user_plan'] ?? '' ) );
@@ -1011,17 +991,6 @@ class Admin {
 					<td><strong><?php esc_html_e( 'Max amount of assets', 'smooth-cdn-connector' ); ?></strong></td>
 					<td><?php echo esc_html( $assets_usage_display ); ?></td>
 				</tr>
-                <tr>
-                    <td>
-                        <strong><?php esc_html_e( 'Project token', 'smooth-cdn-connector' ); ?></strong>
-                        <p class="description" style="margin: 0">Use with <strong>CAUTION</strong> - this is master key that gives access to all protected assets</p>
-                    </td>
-                    <td>
-                        <span id="smoothcc-project-access-token" style="font-family:monospace;">-</span>
-                        <button type="button" id="smoothcc-show-access-token" class="button button-secondary button-small" style="margin-left:12px;" data-project-id="<?php echo esc_attr( (string) ( $options['project_id'] ?? '' ) ); ?>"><?php esc_html_e( 'Show access token', 'smooth-cdn-connector' ); ?></button>
-                        <span id="smoothcc-project-access-token-status" class="description" style="margin-left:8px;"></span>
-                    </td>
-                </tr>
 			<?php endif; ?>
 			</tbody>
 		</table>
@@ -2394,36 +2363,6 @@ class Admin {
 		);
 	}
 
-	public function handle_fetch_project_access_token(): void {
-		$this->assert_ajax_request();
-
-		if ( ! $this->settings->is_connected() ) {
-			wp_send_json_error( [ 'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) ] );
-		}
-
-		$project_id         = trim( (string) $this->settings->get( 'project_id', '' ) );
-		$request_project_id = $this->read_post_text_param( 'project_id' );
-
-		if ( '' !== $request_project_id && $request_project_id !== $project_id ) {
-			wp_send_json_error( [ 'message' => __( 'Project ID mismatch.', 'smooth-cdn-connector' ) ] );
-		}
-
-		if ( '' === $project_id ) {
-			wp_send_json_error( [ 'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ) ] );
-		}
-
-		$project = $this->client->get_project_access_token( $project_id );
-		if ( empty( $project['success'] ) ) {
-			wp_send_json_error( $this->build_api_error_payload( $project, __( 'Could not fetch project token.', 'smooth-cdn-connector' ) ) );
-		}
-
-		wp_send_json_success(
-			[
-				'access_token' => (string) ( $project['access_token'] ?? '' ),
-			]
-		);
-	}
-
 	public function handle_sync_process_chunk(): void {
 		$this->assert_ajax_request();
 
@@ -3201,14 +3140,6 @@ class Admin {
 		}
 
 		return false;
-	}
-
-	private function get_project_access_tokens_url(): string {
-		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
-
-		return '' !== $project_id
-			? sprintf( 'https://smoothcdn.com/panel/dev/projects/%s/accesses', rawurlencode( $project_id ) )
-			: '';
 	}
 
 	private function admin_page_url( string $page ): string {

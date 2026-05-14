@@ -363,18 +363,6 @@ class Media_List_Table extends WP_List_Table {
 						esc_url( $public_url ),
 						esc_html__( 'Open', 'smooth-cdn-connector' )
 					);
-				} else {
-					$project_id = $this->client->get_connected_project_id();
-					if ( '' !== $project_id ) {
-						$actions[] = sprintf(
-							'<button type="button" class="button button-small smoothcc-open-protected-asset" data-project-id="%1$s" data-public-url="%2$s" data-loading-label="%3$s" data-error-label="%4$s">%5$s</button>',
-							esc_attr( $project_id ),
-							esc_attr( $public_url ),
-							esc_attr__( 'Opening...', 'smooth-cdn-connector' ),
-							esc_attr__( 'Could not open protected asset.', 'smooth-cdn-connector' ),
-							esc_html__( 'Open protected asset', 'smooth-cdn-connector' )
-						);
-					}
 				}
 				$actions[] = sprintf(
 					'<button type="button" class="button button-small smoothcc-copy-url" data-copy-url="%1$s" data-copy-label="%2$s" data-copied-label="%3$s">%2$s</button>',
@@ -396,8 +384,6 @@ class Media_List_Table extends WP_List_Table {
 			return '';
 		}
 
-		$project_id = ! empty( $item['is_protected'] ) ? $this->client->get_connected_project_id() : '';
-
 		ob_start();
 		?>
 		<details>
@@ -418,8 +404,6 @@ class Media_List_Table extends WP_List_Table {
 						<code><?php echo esc_html( (string) ( $variant['label'] ?? '' ) ); ?></code>
 						<?php if ( empty( $item['is_protected'] ) ) : ?>
 							<a class="button button-small" href="<?php echo esc_url( (string) ( $variant['url'] ?? '' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open', 'smooth-cdn-connector' ); ?></a>
-						<?php elseif ( '' !== $project_id && ! empty( $variant['url'] ) ) : ?>
-							<button type="button" class="button button-small smoothcc-open-protected-asset" data-project-id="<?php echo esc_attr( $project_id ); ?>" data-public-url="<?php echo esc_attr( (string) $variant['url'] ); ?>" data-loading-label="<?php echo esc_attr__( 'Opening...', 'smooth-cdn-connector' ); ?>" data-error-label="<?php echo esc_attr__( 'Could not open protected asset.', 'smooth-cdn-connector' ); ?>"><?php esc_html_e( 'Open protected asset', 'smooth-cdn-connector' ); ?></button>
 						<?php endif; ?>
 						<button type="button" class="button button-small smoothcc-copy-url" data-copy-url="<?php echo esc_attr( (string) ( $variant['url'] ?? '' ) ); ?>" data-copy-label="<?php echo esc_attr__( 'Copy', 'smooth-cdn-connector' ); ?>" data-copied-label="<?php echo esc_attr__( 'Copied', 'smooth-cdn-connector' ); ?>"><?php esc_html_e( 'Copy', 'smooth-cdn-connector' ); ?></button>
 					</li>

@@ -82,9 +82,6 @@ class Smooth_CDN_Client {
 	];
 
 	private Settings $settings;
-	private ?string $cached_project_access_token = null;
-	private bool $project_access_token_loaded = false;
-
 	public function __construct( Settings $settings ) {
 		$this->settings = $settings;
 	}
@@ -464,63 +461,6 @@ class Smooth_CDN_Client {
 			'success'          => true,
 			'custom_subdomain' => (string) $updates['custom_subdomain'],
 			'data'             => $project_data,
-		];
-	}
-
-	public function get_project_access_token( string $project_id ): array {
-		$project_id = trim( $project_id );
-		if ( '' === $project_id ) {
-			return [
-				'success' => false,
-				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
-			];
-		}
-
-		$api_key = $this->settings->get_access_token();
-		if ( '' === $api_key ) {
-			return [
-				'success' => false,
-				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
-			];
-		}
-
-		$response = $this->request_json(
-			'GET',
-			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
-			[],
-			[
-				'Authorization' => 'Bearer ' . $api_key,
-			]
-		);
-
-		if ( empty( $response['success'] ) ) {
-			return [
-				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project details from Smooth CDN.', 'smooth-cdn-connector' ) ),
-				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
-				'details' => (string) ( $response['details'] ?? '' ),
-				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
-			];
-		}
-
-		$project_data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
-		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
-			$project_data = $project_data['data'];
-		}
-
-		$project_access_token = $this->extract_project_access_token_from_payload( $project_data );
-		if ( '' === $project_access_token ) {
-			return [
-				'success' => false,
-				'message' => __( 'Project token is missing in project details response.', 'smooth-cdn-connector' ),
-				'data'    => $project_data,
-			];
-		}
-
-		return [
-			'success'      => true,
-			'access_token' => $project_access_token,
-			'data'         => $project_data,
 		];
 	}
 
@@ -1182,20 +1122,14 @@ class Smooth_CDN_Client {
 			];
 		}
 
-		$download_url = $url;
 		if ( $is_protected ) {
-			$project_token = $this->get_cached_project_access_token_value();
-			if ( '' === $project_token ) {
-				return [
-					'success' => false,
-					'message' => __( 'Could not fetch project token for protected asset download.', 'smooth-cdn-connector' ),
-				];
-			}
-
-			$download_url = $this->append_asset_token_to_url( $url, $project_token );
+			return [
+				'success' => false,
+				'message' => __( 'Protected offloaded assets cannot be restored automatically.', 'smooth-cdn-connector' ),
+			];
 		}
 
-		$response = $this->request_binary( $download_url );
+		$response = $this->request_binary( $url );
 
 		if ( empty( $response['success'] ) ) {
 			return $response;
@@ -1683,75 +1617,6 @@ class Smooth_CDN_Client {
 		foreach ( $candidates as $candidate ) {
 			if ( is_scalar( $candidate ) && '' !== trim( (string) $candidate ) ) {
 				return sanitize_text_field( (string) $candidate );
-			}
-		}
-
-		return '';
-	}
-
-	private function extract_project_access_token_from_payload( array $project_data ): string {
-		$candidates = [
-			$project_data['access_token'] ?? '',
-			$project_data['accessToken'] ?? '',
-			$project_data['token'] ?? '',
-			$project_data['api_key'] ?? '',
-			$project_data['apiKey'] ?? '',
-			$project_data['project_token'] ?? '',
-			$project_data['projectToken'] ?? '',
-		];
-
-		foreach ( [ 'project', 'data', 'credentials', 'auth' ] as $nested_source ) {
-			if ( ! isset( $project_data[ $nested_source ] ) || ! is_array( $project_data[ $nested_source ] ) ) {
-				continue;
-			}
-
-			$nested       = $project_data[ $nested_source ];
-			$candidates[] = $nested['access_token'] ?? '';
-			$candidates[] = $nested['accessToken'] ?? '';
-			$candidates[] = $nested['token'] ?? '';
-			$candidates[] = $nested['api_key'] ?? '';
-			$candidates[] = $nested['apiKey'] ?? '';
-			$candidates[] = $nested['project_token'] ?? '';
-			$candidates[] = $nested['projectToken'] ?? '';
-		}
-
-		if ( isset( $project_data['tokens'] ) && is_array( $project_data['tokens'] ) ) {
-			foreach ( $project_data['tokens'] as $token_item ) {
-				if ( is_scalar( $token_item ) ) {
-					$candidates[] = $token_item;
-				}
-			}
-		}
-
-		if ( isset( $project_data['keys'] ) && is_array( $project_data['keys'] ) ) {
-			foreach ( $project_data['keys'] as $key_item ) {
-				if ( is_scalar( $key_item ) ) {
-					$candidates[] = $key_item;
-					continue;
-				}
-
-				if ( ! is_array( $key_item ) ) {
-					continue;
-				}
-
-				$candidates[] = $key_item['access_token'] ?? '';
-				$candidates[] = $key_item['accessToken'] ?? '';
-				$candidates[] = $key_item['token'] ?? '';
-				$candidates[] = $key_item['api_key'] ?? '';
-				$candidates[] = $key_item['apiKey'] ?? '';
-				$candidates[] = $key_item['key'] ?? '';
-				$candidates[] = $key_item['value'] ?? '';
-			}
-		}
-
-		foreach ( $candidates as $candidate ) {
-			if ( ! is_scalar( $candidate ) ) {
-				continue;
-			}
-
-			$token = trim( (string) $candidate );
-			if ( '' !== $token ) {
-				return $token;
 			}
 		}
 
@@ -2538,38 +2403,6 @@ class Smooth_CDN_Client {
 		$token      = $this->settings->get_access_token();
 
 		return self::STATUS_CACHE_TRANSIENT_PREFIX . md5( $project_id . '|' . $token );
-	}
-
-	private function get_cached_project_access_token_value(): string {
-		if ( $this->project_access_token_loaded ) {
-			return is_string( $this->cached_project_access_token ) ? $this->cached_project_access_token : '';
-		}
-
-		$this->project_access_token_loaded = true;
-
-		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
-		if ( '' === $project_id ) {
-			$this->cached_project_access_token = '';
-			return '';
-		}
-
-		$token_response = $this->get_project_access_token( $project_id );
-		$this->cached_project_access_token = ! empty( $token_response['success'] )
-			? trim( (string) ( $token_response['access_token'] ?? '' ) )
-			: '';
-
-		return is_string( $this->cached_project_access_token ) ? $this->cached_project_access_token : '';
-	}
-
-	private function append_asset_token_to_url( string $url, string $token ): string {
-		$url   = trim( $url );
-		$token = trim( $token );
-
-		if ( '' === $url || '' === $token ) {
-			return $url;
-		}
-
-		return add_query_arg( 't', $token, $url );
 	}
 
 	private function maybe_update_account_state_from_status( array $status_data ): void {

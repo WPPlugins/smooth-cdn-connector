@@ -4,7 +4,7 @@ Tags: cdn, media, assets, performance
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 License: GPLv2 or later
 
 Connect WordPress assets to Smooth CDN for faster delivery, cleaner asset control, and flexible media sync from wp-admin.
@@ -63,13 +63,13 @@ Key settings that affect sync behavior:
 When `Asset mode` is changed to offload, the plugin syncs enabled media and can remove local media-library files after upload. When offload is turned off, the plugin restores local media files from Smooth CDN.
 
 == External services ==
-This plugin connects to Smooth CDN to authenticate the site, create or reuse a connector project, upload and delete synced media assets, fetch project access tokens, manage protected asset access, and optionally restore offloaded files from Smooth CDN URLs.
+This plugin connects to Smooth CDN to authenticate the site, create or reuse a connector project, upload and delete synced media assets, manage protected asset access, and optionally restore offloaded files from Smooth CDN URLs.
 
 When you connect the plugin, it sends your site domain and connection mode to Smooth CDN so the service can authenticate the session and create or reuse the related connector project.
 
 When you sync media, it sends selected media files and related asset metadata such as filenames, paths, hashes, protection settings, and project identifiers to Smooth CDN so the assets can be uploaded, updated, delivered, and managed.
 
-When you revoke, grant, or inspect protected asset access, it sends the relevant project identifiers, access identifiers, recipient email address, selected asset paths, and optional expiration date to Smooth CDN to manage access tokens and protected delivery.
+When you revoke, grant, or inspect protected asset access, it sends the relevant project identifiers, access identifiers, recipient email address, selected asset paths, and optional expiration date to Smooth CDN to manage protected delivery.
 
 When local offload restore is used, the plugin downloads the previously synced asset file from its Smooth CDN delivery URL back to your WordPress uploads directory.
 
@@ -78,6 +78,9 @@ Terms of Service: https://smoothcdn.com/terms
 Privacy Policy: https://smoothcdn.com/privacy
 
 == Changelog ==
+
+= 1.0.5 =
+* Removed project level tokens.
 
 = 1.0.4 =
 * Fixed SVG bug.
@@ -96,7 +99,7 @@ Privacy Policy: https://smoothcdn.com/privacy
 
 == Upgrade Notice ==
 
-= 1.0.4 =
+= 1.0.5 =
 Maintenance update.
 
 == License ==

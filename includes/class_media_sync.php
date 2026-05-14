@@ -274,21 +274,6 @@ class Media_Sync {
 			return $actions;
 		}
 
-		$public_url = $this->resolve_asset_public_url( $item );
-		$project_id = $this->client->get_connected_project_id();
-		if ( '' === $public_url || '' === $project_id ) {
-			return $actions;
-		}
-
-		$actions['smoothcc_show_protected_asset'] = sprintf(
-			'<a href="#" class="smoothcc-open-protected-asset" data-project-id="%1$s" data-public-url="%2$s" data-loading-label="%3$s" data-error-label="%4$s">%5$s</a>',
-			esc_attr( $project_id ),
-			esc_attr( $public_url ),
-			esc_attr__( 'Opening...', 'smooth-cdn-connector' ),
-			esc_attr__( 'Could not open protected asset.', 'smooth-cdn-connector' ),
-			esc_html__( 'Open protected asset', 'smooth-cdn-connector' )
-		);
-
 		return $actions;
 	}
 
