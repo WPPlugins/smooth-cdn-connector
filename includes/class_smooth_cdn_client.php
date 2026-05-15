@@ -1122,14 +1122,20 @@ class Smooth_CDN_Client {
 			];
 		}
 
+		$headers = [];
 		if ( $is_protected ) {
-			return [
-				'success' => false,
-				'message' => __( 'Protected offloaded assets cannot be restored automatically.', 'smooth-cdn-connector' ),
-			];
+			$token = trim( (string) $this->settings->get_access_token() );
+			if ( '' === $token ) {
+				return [
+					'success' => false,
+					'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+				];
+			}
+
+			$headers['Authorization'] = 'Bearer ' . $token;
 		}
 
-		$response = $this->request_binary( $url );
+		$response = $this->request_binary( $url, $headers );
 
 		if ( empty( $response['success'] ) ) {
 			return $response;
