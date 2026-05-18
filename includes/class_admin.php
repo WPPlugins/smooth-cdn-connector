@@ -757,7 +757,7 @@ class Admin {
 							</td>
 						</tr>
 						<tr>
-							<th scope="row"><label for="smoothcc-grant-access-expiration"><?php esc_html_e( 'expiresAt', 'smooth-cdn-connector' ); ?></label></th>
+							<th scope="row"><label for="smoothcc-grant-access-expiration"><?php esc_html_e( 'Expires at', 'smooth-cdn-connector' ); ?></label></th>
 							<td>
 								<input type="datetime-local" id="smoothcc-grant-access-expiration" name="expires_at" value="<?php echo esc_attr( $form_values['expires_at'] ); ?>">
 								<p class="description"><?php esc_html_e( 'Leave empty to grant access without expiration.', 'smooth-cdn-connector' ); ?></p>
@@ -3195,6 +3195,10 @@ class Admin {
 			return false;
 		}
 
+		if ( $this->cdn_asset_belongs_to_existing_media_item( $asset ) ) {
+			return false;
+		}
+
 		$relative_path = $this->build_relative_upload_path_from_cdn_asset( $asset );
 		if ( '' === $relative_path ) {
 			return false;
@@ -3211,7 +3215,80 @@ class Admin {
 			]
 		);
 
-		return empty( $existing );
+		if ( ! empty( $existing ) ) {
+			return false;
+		}
+
+		$filename = wp_basename( $relative_path );
+		$directory = trim( dirname( $relative_path ), './' );
+		if ( '' === $filename ) {
+			return false;
+		}
+
+		$attachments = get_posts(
+			[
+				'post_type'      => 'attachment',
+				'post_status'    => 'any',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'meta_query'     => [
+					[
+						'key'     => '_wp_attachment_metadata',
+						'value'   => '"' . $filename . '"',
+						'compare' => 'LIKE',
+					],
+				],
+			]
+		);
+
+		foreach ( $attachments as $attachment_id ) {
+			$metadata = wp_get_attachment_metadata( (int) $attachment_id );
+			if ( ! is_array( $metadata ) || trim( (string) ( $metadata['original_image'] ?? '' ) ) !== $filename ) {
+				continue;
+			}
+
+			$attached_file      = get_post_meta( (int) $attachment_id, '_wp_attached_file', true );
+			$attached_directory = is_string( $attached_file ) ? trim( dirname( $attached_file ), './' ) : '';
+			if ( $directory === $attached_directory ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private function cdn_asset_belongs_to_existing_media_item( array $asset ): bool {
+		$path     = trim( (string) ( $asset['path'] ?? '' ) );
+		$filename = trim( (string) ( $asset['fileName'] ?? '' ) );
+		if ( '' === $filename ) {
+			return false;
+		}
+
+		foreach ( $this->repository->all() as $item ) {
+			if (
+				'media_item' !== sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) )
+				|| (int) ( $item['attachment_id'] ?? 0 ) <= 0
+				|| ! get_post( (int) $item['attachment_id'] ) instanceof \WP_Post
+			) {
+				continue;
+			}
+
+			$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
+			foreach ( $uploaded_targets as $target ) {
+				if ( ! is_array( $target ) ) {
+					continue;
+				}
+
+				if (
+					trim( (string) ( $target['path'] ?? '' ) ) === $path
+					&& trim( (string) ( $target['filename'] ?? '' ) ) === $filename
+				) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	private function find_cdn_asset_by_id( array $assets, string $asset_id ): ?array {

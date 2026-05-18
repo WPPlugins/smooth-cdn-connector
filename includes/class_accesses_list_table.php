@@ -186,14 +186,15 @@ class Accesses_List_Table extends WP_List_Table {
 		}
 
 		$email          = $this->resolve_email( $item );
+		$all_assets     = $this->grants_all_assets( $item );
 		$assets         = $this->resolve_assets( $item );
-		$assets_summary = $this->summarize_assets( $assets );
+		$assets_summary = $all_assets ? __( 'All', 'smooth-cdn-connector' ) : $this->summarize_assets( $assets );
 		$access_id      = $this->resolve_access_id( $item );
 
 		return [
 			'email'                => '' !== $email ? $email : __( 'Unknown email', 'smooth-cdn-connector' ),
 			'assets_label'         => $assets_summary,
-			'assets_sort'          => ! empty( $assets ) ? implode( ', ', $assets ) : '',
+			'assets_sort'          => $all_assets ? __( 'All', 'smooth-cdn-connector' ) : ( ! empty( $assets ) ? implode( ', ', $assets ) : '' ),
 			'expiration_label'     => $this->format_datetime_or_fallback( $this->resolve_datetime_value( $item, [ 'expiresAt', 'expires_at', 'expiration', 'expireAt', 'expire_at' ] ), __( '- no expiry', 'smooth-cdn-connector' ) ),
 			'expiration_timestamp' => $this->parse_datetime( $this->resolve_datetime_value( $item, [ 'expiresAt', 'expires_at', 'expiration', 'expireAt', 'expire_at' ] ) ),
 			'updated_label'        => $this->format_datetime_or_fallback( $this->resolve_datetime_value( $item, [ 'updatedAt', 'updated_at' ] ), '-' ),
@@ -282,6 +283,16 @@ class Accesses_List_Table extends WP_List_Table {
 		}
 
 		return array_values( array_unique( $assets ) );
+	}
+
+	private function grants_all_assets( array $item ): bool {
+		foreach ( [ 'assets', 'grantedAssets', 'granted_assets', 'assetPaths', 'asset_paths' ] as $key ) {
+			if ( array_key_exists( $key, $item ) && true === $item[ $key ] ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function shorten_asset_label( string $value ): string {

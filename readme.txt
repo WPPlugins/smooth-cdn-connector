@@ -4,7 +4,7 @@ Tags: cdn, media, assets, performance
 Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 
 Connect WordPress assets to Smooth CDN for faster delivery, cleaner asset control, and flexible media sync from wp-admin.
@@ -79,6 +79,9 @@ Privacy Policy: https://smoothcdn.com/privacy
 
 == Changelog ==
 
+= 1.1.1 =
+* Improved restore asset filtering for media variants that still belong to existing WordPress attachments.
+
 = 1.1.0 =
 * Added configurable CDN deletion sync for Media Library deletions.
 * Added a Restore assets view for CDN assets missing from the WordPress Media Library.
@@ -108,8 +111,8 @@ Privacy Policy: https://smoothcdn.com/privacy
 
 == Upgrade Notice ==
 
-= 1.1.0 =
-Adds CDN restore workflows and improves media offload handling.
+= 1.1.1 =
+Improves restore asset filtering for existing media variants.
 
 == License ==
 GPLv2 or later
