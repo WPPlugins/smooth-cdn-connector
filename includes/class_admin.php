@@ -42,6 +42,7 @@ class Admin {
 		add_action( 'admin_post_smoothcc_logout', [ $this, 'handle_logout' ] );
 		add_action( 'admin_post_smoothcc_grant_access', [ $this, 'handle_grant_access' ] );
 		add_action( 'admin_post_smoothcc_revoke_access', [ $this, 'handle_revoke_access' ] );
+		add_action( 'admin_post_smoothcc_restore_cdn_asset', [ $this, 'handle_restore_cdn_asset' ] );
 
 		add_action( 'wp_ajax_smoothcc_auth_start', [ $this, 'handle_auth_start' ] );
 		add_action( 'wp_ajax_smoothcc_auth_poll', [ $this, 'handle_auth_poll' ] );
@@ -99,6 +100,17 @@ class Admin {
 				'smooth-cdn-connector--unused-assets',
 				[ $this, 'render_unused_assets_page' ]
 			);
+
+			if ( ! $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
+				add_submenu_page(
+					'smooth-cdn-connector',
+					__( 'Restore assets from CDN', 'smooth-cdn-connector' ),
+					__( 'Restore assets', 'smooth-cdn-connector' ),
+					'manage_options',
+					'smooth-cdn-connector--restore-assets',
+					[ $this, 'render_restore_assets_page' ]
+				);
+			}
 
 			add_submenu_page(
 				'smooth-cdn-connector',
@@ -176,7 +188,7 @@ class Admin {
 		}
 
 		$page = $this->read_request_key_param( 'page' );
-		if ( ! in_array( $page, [ 'smooth-cdn-connector--assets', 'smooth-cdn-connector--accesses', 'smooth-cdn-connector--grant-access', 'smooth-cdn-connector--unused-assets', 'smooth-cdn-connector--sync-progress', 'smooth-cdn-connector--purge-progress', 'smooth-cdn-connector--unsync-progress', 'smooth-cdn-connector--restore-progress' ], true ) ) {
+		if ( ! in_array( $page, [ 'smooth-cdn-connector--assets', 'smooth-cdn-connector--accesses', 'smooth-cdn-connector--grant-access', 'smooth-cdn-connector--unused-assets', 'smooth-cdn-connector--restore-assets', 'smooth-cdn-connector--sync-progress', 'smooth-cdn-connector--purge-progress', 'smooth-cdn-connector--unsync-progress', 'smooth-cdn-connector--restore-progress' ], true ) ) {
 			return;
 		}
 
@@ -332,14 +344,6 @@ class Admin {
 				</div>
 			<?php endif; ?>
 
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-				<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
-				<input type="hidden" name="action" value="smoothcc_sync_media">
-				<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
-				<input type="hidden" name="async_sync" value="1">
-				<?php submit_button( __( 'Sync enabled assets now', 'smooth-cdn-connector' ), 'primary', '', false ); ?>
-			</form>
-
 			<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-top:16px;">
 				<h2 style="margin:0;"><?php esc_html_e( 'Media items', 'smooth-cdn-connector' ); ?></h2>
 				<form method="get" style="margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -379,6 +383,14 @@ class Admin {
 				<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
 				<?php $codebase_entries_table->display(); ?>
 			</form>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:16px;">
+				<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
+				<input type="hidden" name="action" value="smoothcc_sync_media">
+				<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
+				<input type="hidden" name="async_sync" value="1">
+				<?php submit_button( __( 'Trigger assets sync', 'smooth-cdn-connector' ), 'primary', '', false ); ?>
+			</form>
 		</div>
 		<?php
 	}
@@ -388,6 +400,7 @@ class Admin {
 		$mode               = (string) ( $options['connection_mode'] ?: 'account' );
 		$is_connected       = $this->settings->is_connected();
 		$asset_mode         = sanitize_key( (string) ( $options['asset_mode'] ?? 'sync_only' ) );
+		$delete_cdn_assets_with_media_items = ! empty( $options['delete_cdn_assets_with_media_items'] );
 		$user_plan          = trim( (string) ( $options['user_plan'] ?? '' ) );
 		$custom_subdomain   = trim( (string) ( $options['custom_subdomain'] ?? '' ) );
 		if ( ! in_array( $asset_mode, [ 'sync_only', 'sync_rewrite_urls', 'sync_rewrite_offload' ], true ) ) {
@@ -461,7 +474,7 @@ class Admin {
 									<option value="daily" <?php selected( 'daily', $auto_sync_frequency ); ?>><?php esc_html_e( 'Every day', 'smooth-cdn-connector' ); ?></option>
 									<option value="weekly" <?php selected( 'weekly', $auto_sync_frequency ); ?>><?php esc_html_e( 'Every week', 'smooth-cdn-connector' ); ?></option>
 								</select>
-								<p class="description"><?php esc_html_e( 'Cron action executes the same enabled-assets sync as the manual "Sync enabled assets now" action.', 'smooth-cdn-connector' ); ?></p>
+								<p class="description"><?php esc_html_e( 'Cron action executes the same enabled-assets sync as the manual "Trigger assets sync" action.', 'smooth-cdn-connector' ); ?></p>
 							</td>
 						</tr>
 						<tr>
@@ -477,6 +490,16 @@ class Admin {
                                     <br>
                                     <?php esc_html_e( 'Offload removes local media-library files after upload and restores them back from Smooth CDN during unsync.', 'smooth-cdn-connector' ); ?>
                                 </p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Delete CDN assets with Media Library items', 'smooth-cdn-connector' ); ?></th>
+							<td>
+								<select name="delete_cdn_assets_with_media_items">
+									<option value="0" <?php selected( false, $delete_cdn_assets_with_media_items ); ?>><?php esc_html_e( 'Disabled', 'smooth-cdn-connector' ); ?></option>
+									<option value="1" <?php selected( true, $delete_cdn_assets_with_media_items ); ?>><?php esc_html_e( 'Enabled', 'smooth-cdn-connector' ); ?></option>
+								</select>
+								<p class="description"><?php esc_html_e( 'When enabled, deleting a Media Library item also deletes its synced Smooth CDN assets.', 'smooth-cdn-connector' ); ?></p>
 							</td>
 						</tr>
 						<?php if ( $is_connected ) : ?>
@@ -594,6 +617,56 @@ class Admin {
 				);
 				?>
 			</p>
+		</div>
+		<?php
+	}
+
+	public function render_restore_assets_page(): void {
+		if ( $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
+			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
+			exit;
+		}
+
+		$response = $this->client->get_project_assets();
+		$assets   = ! empty( $response['success'] ) && isset( $response['data'] ) && is_array( $response['data'] )
+			? $this->get_orphaned_cdn_media_assets( $response['data'] )
+			: [];
+		?>
+		<div class="wrap">
+			<?php $this->render_flash(); ?>
+			<h1><?php esc_html_e( 'Restore assets from CDN', 'smooth-cdn-connector' ); ?></h1>
+			<p><?php esc_html_e( 'Assets listed here still exist in Smooth CDN but no longer have a matching WordPress Media Library item.', 'smooth-cdn-connector' ); ?></p>
+			<?php if ( empty( $response['success'] ) ) : ?>
+				<div class="notice notice-error"><p><?php echo esc_html( (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth CDN.', 'smooth-cdn-connector' ) ) ); ?></p></div>
+			<?php elseif ( empty( $assets ) ) : ?>
+				<p><?php esc_html_e( 'No restorable CDN assets found.', 'smooth-cdn-connector' ); ?></p>
+			<?php else : ?>
+				<table class="widefat striped">
+					<thead>
+						<tr>
+							<th><?php esc_html_e( 'File', 'smooth-cdn-connector' ); ?></th>
+							<th><?php esc_html_e( 'Path', 'smooth-cdn-connector' ); ?></th>
+							<th><?php esc_html_e( 'Action', 'smooth-cdn-connector' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ( $assets as $asset ) : ?>
+							<tr>
+								<td><?php echo esc_html( (string) ( $asset['fileName'] ?? '' ) ); ?></td>
+								<td><?php echo esc_html( (string) ( $asset['path'] ?? '' ) ); ?></td>
+								<td>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+										<?php wp_nonce_field( 'smoothcc_restore_cdn_asset_action', 'smoothcc_nonce' ); ?>
+										<input type="hidden" name="action" value="smoothcc_restore_cdn_asset">
+										<input type="hidden" name="asset_id" value="<?php echo esc_attr( (string) ( $asset['id'] ?? '' ) ); ?>">
+										<?php submit_button( __( 'Restore', 'smooth-cdn-connector' ), 'secondary', '', false ); ?>
+									</form>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
@@ -1635,6 +1708,7 @@ class Admin {
 		$auto_sync_frequency      = in_array( $auto_sync_frequency, [ 'hourly', 'daily', 'weekly' ], true ) ? $auto_sync_frequency : 'hourly';
 		$asset_mode               = $this->read_post_key_param( 'asset_mode', 'sync_only' );
 		$asset_mode               = in_array( $asset_mode, [ 'sync_only', 'sync_rewrite_urls', 'sync_rewrite_offload' ], true ) ? $asset_mode : 'sync_only';
+		$delete_cdn_assets_with_media_items = '1' === $this->read_post_key_param( 'delete_cdn_assets_with_media_items', '0' );
 		$custom_subdomain         = $this->normalize_custom_subdomain_input( $this->read_post_text_param( 'custom_subdomain' ) );
 
 		$this->settings->update(
@@ -1643,6 +1717,7 @@ class Admin {
 				'auto_sync_enabled'   => true,
 				'auto_sync_frequency' => $auto_sync_frequency,
 				'asset_mode'          => $asset_mode,
+				'delete_cdn_assets_with_media_items' => $delete_cdn_assets_with_media_items,
 			]
 		);
 		$this->sync->maybe_schedule_auto_sync();
@@ -1933,6 +2008,35 @@ class Admin {
 
 		$this->flash( 'success', __( 'Access revoked.', 'smooth-cdn-connector' ) );
 		wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--accesses' ) );
+		exit;
+	}
+
+	public function handle_restore_cdn_asset(): void {
+		$this->assert_admin_request( 'smoothcc_restore_cdn_asset_action' );
+
+		if ( $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
+			$this->flash( 'error', __( 'Restore from CDN is available only when automatic CDN deletion is disabled.', 'smooth-cdn-connector' ) );
+			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
+			exit;
+		}
+
+		$asset_id = $this->read_post_text_param( 'asset_id' );
+		$response = $this->client->get_project_assets();
+		$assets   = ! empty( $response['success'] ) && isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		$asset    = $this->find_cdn_asset_by_id( $assets, $asset_id );
+
+		if ( ! is_array( $asset ) || ! $this->is_orphaned_cdn_media_asset( $asset ) ) {
+			$this->flash( 'error', __( 'The selected CDN asset is no longer available for restore.', 'smooth-cdn-connector' ) );
+			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--restore-assets' ) );
+			exit;
+		}
+
+		$restore = $this->restore_cdn_asset_as_media_item( $asset );
+		$this->flash(
+			empty( $restore['success'] ) ? 'error' : 'success',
+			(string) ( $restore['message'] ?? __( 'Asset restored from CDN.', 'smooth-cdn-connector' ) )
+		);
+		wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--restore-assets' ) );
 		exit;
 	}
 
@@ -2850,7 +2954,7 @@ class Admin {
 			? (int) ( $sync_counts['enabled'] ?? 0 ) === (int) ( $sync_counts['total'] ?? 0 )
 			: $default_sync;
 		$action         = $is_enabled ? 'disable' : 'enable';
-		$button_label   = $is_enabled ? __( 'Unsync all Media items', 'smooth-cdn-connector' ) : __( 'Sync all Media items', 'smooth-cdn-connector' );
+		$button_label   = $is_enabled ? __( 'Disable auto sync', 'smooth-cdn-connector' ) : __( 'Enable auto sync', 'smooth-cdn-connector' );
 		$button_class   = $is_enabled ? 'button button-secondary' : 'button button-primary';
 		$button_style   = $is_enabled ? 'color:#b32d2e;border-color:#b32d2e;' : '';
 		?>
@@ -3073,6 +3177,163 @@ class Admin {
 		$state = get_transient( $this->restore_progress_transient_key( $restore_token ) );
 
 		return is_array( $state ) ? $state : null;
+	}
+
+	private function get_orphaned_cdn_media_assets( array $assets ): array {
+		return array_values(
+			array_filter(
+				$assets,
+				function ( $asset ): bool {
+					return is_array( $asset ) && $this->is_orphaned_cdn_media_asset( $asset );
+				}
+			)
+		);
+	}
+
+	private function is_orphaned_cdn_media_asset( array $asset ): bool {
+		if ( ! empty( $asset['parentAssetId'] ) ) {
+			return false;
+		}
+
+		$relative_path = $this->build_relative_upload_path_from_cdn_asset( $asset );
+		if ( '' === $relative_path ) {
+			return false;
+		}
+
+		$existing = get_posts(
+			[
+				'post_type'      => 'attachment',
+				'post_status'    => 'any',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_wp_attached_file',
+				'meta_value'     => $relative_path,
+			]
+		);
+
+		return empty( $existing );
+	}
+
+	private function find_cdn_asset_by_id( array $assets, string $asset_id ): ?array {
+		foreach ( $assets as $asset ) {
+			if ( is_array( $asset ) && trim( (string) ( $asset['id'] ?? '' ) ) === $asset_id ) {
+				return $asset;
+			}
+		}
+
+		return null;
+	}
+
+	private function restore_cdn_asset_as_media_item( array $asset ): array {
+		$relative_path = $this->build_relative_upload_path_from_cdn_asset( $asset );
+		$filename      = trim( (string) ( $asset['fileName'] ?? '' ) );
+		$public_url    = $this->client->build_public_asset_url( (string) ( $asset['path'] ?? '' ), $filename );
+		$uploads       = wp_upload_dir();
+		$base_dir      = isset( $uploads['basedir'] ) ? wp_normalize_path( (string) $uploads['basedir'] ) : '';
+		$local_path    = '' !== $base_dir && '' !== $relative_path ? wp_normalize_path( trailingslashit( $base_dir ) . $relative_path ) : '';
+
+		if ( '' === $relative_path || '' === $filename || '' === $public_url || '' === $local_path ) {
+			return [
+				'success' => false,
+				'message' => __( 'Could not determine the local restore path for this CDN asset.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$download = $this->client->download_asset_to_file(
+			add_query_arg( 'original', '1', $public_url ),
+			$local_path,
+			! empty( $asset['protected'] )
+		);
+
+		if ( empty( $download['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $download['message'] ?? __( 'Could not restore asset from Smooth CDN.', 'smooth-cdn-connector' ) ),
+			];
+		}
+
+		foreach ( isset( $asset['variants'] ) && is_array( $asset['variants'] ) ? $asset['variants'] : [] as $variant ) {
+			if ( ! is_array( $variant ) ) {
+				continue;
+			}
+
+			$variant_filename = trim( (string) ( $variant['fileName'] ?? '' ) );
+			$variant_url      = $this->client->build_public_asset_url( (string) ( $variant['path'] ?? $asset['path'] ?? '' ), $variant_filename );
+			if ( '' === $variant_filename || '' === $variant_url ) {
+				continue;
+			}
+
+			$variant_path = wp_normalize_path( trailingslashit( dirname( $local_path ) ) . $variant_filename );
+			$variant_download = $this->client->download_asset_to_file(
+				add_query_arg( 'original', '1', $variant_url ),
+				$variant_path,
+				! empty( $variant['protected'] ) || ! empty( $asset['protected'] )
+			);
+
+			if ( empty( $variant_download['success'] ) ) {
+				return [
+					'success' => false,
+					'message' => (string) ( $variant_download['message'] ?? __( 'Could not restore one of the CDN asset variants.', 'smooth-cdn-connector' ) ),
+				];
+			}
+		}
+
+		$filetype       = wp_check_filetype( $filename );
+		$post_mime_type = trim( (string) ( $asset['contentType'] ?? '' ) );
+		if ( false === strpos( $post_mime_type, '/' ) ) {
+			$post_mime_type = (string) ( $filetype['type'] ?? '' );
+		}
+
+		$attachment_id = wp_insert_attachment(
+			[
+				'post_mime_type' => $post_mime_type,
+				'post_title'     => sanitize_text_field( pathinfo( $filename, PATHINFO_FILENAME ) ),
+				'post_content'   => '',
+				'post_status'    => 'inherit',
+			],
+			$local_path
+		);
+
+		if ( is_wp_error( $attachment_id ) || $attachment_id <= 0 ) {
+			return [
+				'success' => false,
+				'message' => __( 'The file was downloaded, but WordPress could not create the Media Library item.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		update_post_meta( $attachment_id, '_wp_attached_file', $relative_path );
+
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		$metadata = wp_generate_attachment_metadata( $attachment_id, $local_path );
+		if ( is_array( $metadata ) ) {
+			wp_update_attachment_metadata( $attachment_id, $metadata );
+		}
+
+		$this->sync->refresh_media_index( [ $attachment_id ] );
+
+		return [
+			'success' => true,
+			'message' => __( 'Asset restored from CDN and added back to the Media Library.', 'smooth-cdn-connector' ),
+		];
+	}
+
+	private function build_relative_upload_path_from_cdn_asset( array $asset ): string {
+		$path     = trim( (string) ( $asset['path'] ?? '' ), " \t\n\r\0\x0B/" );
+		$filename = trim( (string) ( $asset['fileName'] ?? '' ) );
+
+		if ( '' === $filename ) {
+			return '';
+		}
+
+		$uploads        = wp_upload_dir();
+		$uploads_baseurl = isset( $uploads['baseurl'] ) ? (string) $uploads['baseurl'] : '';
+		$uploads_path    = wp_parse_url( $uploads_baseurl, PHP_URL_PATH );
+		$uploads_path    = is_string( $uploads_path ) ? trim( $uploads_path, '/' ) : '';
+		if ( '' !== $uploads_path && ( $path === $uploads_path || 0 === strpos( $path, $uploads_path . '/' ) ) ) {
+			$path = ltrim( substr( $path, strlen( $uploads_path ) ), '/' );
+		}
+
+		return '' === $path ? $filename : $path . '/' . $filename;
 	}
 
 	private function set_restore_progress_state( string $restore_token, array $state ): void {

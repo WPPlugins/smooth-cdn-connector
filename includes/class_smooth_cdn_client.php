@@ -527,6 +527,51 @@ class Smooth_CDN_Client {
 		];
 	}
 
+	public function get_project_assets(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$token      = trim( (string) $this->settings->get_access_token() );
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+
+		if ( '' === $token || '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => '' === $token ? __( 'API key is missing.', 'smooth-cdn-connector' ) : __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			sprintf( '/projects/%s/assets', rawurlencode( $project_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
 	public function get_project_accesses(): array {
 		if ( ! $this->settings->is_connected() ) {
 			return [

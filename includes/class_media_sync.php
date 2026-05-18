@@ -376,6 +376,7 @@ class Media_Sync {
 		$item          = $this->repository->find( $attachment_id );
 		$asset_targets = $this->repository->get_uploaded_asset_targets( [ $attachment_id ] );
 		$should_delete_cdn_assets = is_array( $item )
+			&& $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false )
 			&& ! empty( $asset_targets )
 			&& (
 				$this->is_uploaded_media_item_offloaded_locally( $item )
@@ -701,7 +702,10 @@ class Media_Sync {
 				continue;
 			}
 
-			if ( $this->is_uploaded_media_item_offloaded_locally( $item ) ) {
+			if (
+				$this->is_uploaded_media_item_offloaded_locally( $item )
+				|| $this->is_protected_media_item_offloaded_locally( $item )
+			) {
 				$this->repository->upsert(
 					$attachment_id,
 					[
@@ -1071,25 +1075,57 @@ class Media_Sync {
 			return [];
 		}
 
-		$assets = [];
+		$assets         = [];
+		$base_mime_type = trim( (string) ( $item['mime_type'] ?? 'application/octet-stream' ) );
+		$metadata       = wp_get_attachment_metadata( $attachment_id );
+		$metadata       = is_array( $metadata ) ? $metadata : [];
+		$original_directory = wp_normalize_path( dirname( $file_path ) );
+		$base_upload_path   = (string) ( $item['upload_path'] ?? '' );
+
+		$original_image_filename = trim( (string) ( $metadata['original_image'] ?? '' ) );
+		$original_image_path     = '' !== $original_image_filename
+			? wp_normalize_path( trailingslashit( $original_directory ) . $original_image_filename )
+			: '';
+		$has_source_original     = '' !== $original_image_path
+			&& is_file( $original_image_path )
+			&& wp_normalize_path( $original_image_path ) !== wp_normalize_path( $file_path );
+		$root_asset_key          = $has_source_original ? $attachment_id . '|source_original' : $attachment_id . '|original';
+
+		if ( $has_source_original ) {
+			$source_original_asset = $this->build_sync_asset_payload(
+				$root_asset_key,
+				$base_upload_path,
+				$original_image_filename,
+				$original_image_path,
+				$base_mime_type,
+				'source_original',
+				! empty( $item['is_protected'] ),
+				$root_asset_key,
+				''
+			);
+
+			if ( is_array( $source_original_asset ) ) {
+				$assets[] = $source_original_asset;
+			}
+		}
+
 		$primary_asset_key = $attachment_id . '|original';
-		$primary_asset = $this->build_sync_asset_payload(
+		$primary_asset     = $this->build_sync_asset_payload(
 			$primary_asset_key,
-			(string) ( $item['upload_path'] ?? '' ),
+			$base_upload_path,
 			(string) ( $item['upload_filename'] ?? basename( $file_path ) ),
 			$file_path,
-			(string) ( $item['mime_type'] ?? 'application/octet-stream' ),
+			$base_mime_type,
 			'original',
 			! empty( $item['is_protected'] ),
-			$primary_asset_key,
-			''
+			$root_asset_key,
+			$has_source_original ? $root_asset_key : ''
 		);
 
 		if ( is_array( $primary_asset ) ) {
 			$assets[] = $primary_asset;
 		}
 
-		$base_mime_type = trim( (string) ( $item['mime_type'] ?? 'application/octet-stream' ) );
 		if ( 'image/svg+xml' === strtolower( $base_mime_type ) ) {
 			return $assets;
 		}
@@ -1098,13 +1134,9 @@ class Media_Sync {
 			return $assets;
 		}
 
-		$metadata = wp_get_attachment_metadata( $attachment_id );
-		if ( ! is_array( $metadata ) || empty( $metadata['sizes'] ) || ! is_array( $metadata['sizes'] ) ) {
+		if ( empty( $metadata['sizes'] ) || ! is_array( $metadata['sizes'] ) ) {
 			return $assets;
 		}
-
-		$original_directory = wp_normalize_path( dirname( $file_path ) );
-		$base_upload_path   = (string) ( $item['upload_path'] ?? '' );
 
 		foreach ( $metadata['sizes'] as $size_key => $size_meta ) {
 			if ( ! is_array( $size_meta ) ) {
@@ -1135,8 +1167,8 @@ class Media_Sync {
 				$size_mime_type,
 				'size:' . sanitize_key( (string) $size_key ),
 				! empty( $item['is_protected'] ),
-				$primary_asset_key,
-				$primary_asset_key
+				$root_asset_key,
+				$root_asset_key
 			);
 
 			if ( is_array( $variant_asset ) ) {
@@ -1316,6 +1348,27 @@ class Media_Sync {
 		return '' === $file_path || ! is_file( $file_path );
 	}
 
+	private function is_protected_media_item_offloaded_locally( array $item ): bool {
+		if (
+			sanitize_key( (string) ( $item['asset_kind'] ?? self::ASSET_KIND_MEDIA_ITEM ) ) !== self::ASSET_KIND_MEDIA_ITEM
+			|| empty( $item['is_protected'] )
+			|| empty( $item['local_offloaded'] )
+		) {
+			return false;
+		}
+
+		$file_path = wp_normalize_path( trim( (string) ( $item['local_file_path'] ?? '' ) ) );
+		if ( '' === $file_path ) {
+			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+			if ( $attachment_id > 0 ) {
+				$fallback_file_path = get_attached_file( $attachment_id );
+				$file_path          = is_string( $fallback_file_path ) ? wp_normalize_path( trim( $fallback_file_path ) ) : '';
+			}
+		}
+
+		return '' === $file_path || ! is_file( $file_path );
+	}
+
 	private function build_media_restore_targets( array $item ): array {
 		$attachment_id   = (int) ( $item['attachment_id'] ?? 0 );
 		$base_file_path  = wp_normalize_path( trim( (string) ( $item['local_file_path'] ?? '' ) ) );
@@ -1333,7 +1386,7 @@ class Media_Sync {
 		if ( '' !== $base_file_path && '' !== $original_url ) {
 			$restore_targets[ $base_file_path ] = [
 				'local_file_path' => $base_file_path,
-				'url'             => $original_url,
+				'url'             => $this->append_restore_original_query_arg( $original_url ),
 			];
 		}
 
@@ -1352,11 +1405,15 @@ class Media_Sync {
 
 			$restore_targets[ $variant_path ] = [
 				'local_file_path' => $variant_path,
-				'url'             => $variant_url,
+				'url'             => $this->append_restore_original_query_arg( $variant_url ),
 			];
 		}
 
 		return array_values( $restore_targets );
+	}
+
+	private function append_restore_original_query_arg( string $url ): string {
+		return add_query_arg( 'original', '1', $url );
 	}
 
 	private function build_media_variant_restore_filenames( array $item ): array {
