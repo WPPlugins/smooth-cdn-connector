@@ -11,7 +11,7 @@ class Media_Sync {
 	private const ATTACHMENT_QUEUE_TRANSIENT_PREFIX = 'smoothcc_attachment_sync_queued_';
 	private const SYNC_LOCK_OPTION = 'smoothcc_sync_process_lock';
 	private const SYNC_CANCELLED_TRANSIENT_PREFIX = 'smoothcc_sync_cancelled_';
-	private const SYNC_LOCK_TTL = 30 * MINUTE_IN_SECONDS;
+	private const SYNC_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
 	private const ASSET_KIND_MEDIA_ITEM = 'media_item';
 	private const ASSET_KIND_ENQUEUED_ASSET = 'enqueued_asset';
 	private const AUTO_SYNC_RECURRENCES = [ 'hourly', 'daily', 'weekly' ];

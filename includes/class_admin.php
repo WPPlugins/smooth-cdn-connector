@@ -3310,14 +3310,25 @@ class Admin {
 	}
 
 	private function flash_sync_lock_busy_notice(): void {
-		$lock   = $this->sync->get_active_sync_lock();
-		$source = is_array( $lock ) ? sanitize_key( (string) ( $lock['source'] ?? '' ) ) : '';
+		$lock       = $this->sync->get_active_sync_lock();
+		$source     = is_array( $lock ) ? sanitize_key( (string) ( $lock['source'] ?? '' ) ) : '';
+		$expires_at = is_array( $lock ) ? (int) ( $lock['expires_at'] ?? 0 ) : 0;
+		$expires_in = $expires_at > time() ? human_time_diff( time(), $expires_at ) : '';
+		$message    = 'auto_sync' === $source
+			? __( "There's background sync process pending.", 'smooth-cdn-connector' )
+			: __( 'Sync is already running. Wait for the current process to finish before starting another one.', 'smooth-cdn-connector' );
+
+		if ( '' !== $expires_in ) {
+			$message .= ' ' . sprintf(
+				/* translators: %s: relative lock expiration time. */
+				__( 'If it gets stuck, the lock will expire automatically in %s.', 'smooth-cdn-connector' ),
+				$expires_in
+			);
+		}
 
 		$this->flash(
 			'error',
-			'auto_sync' === $source
-				? __( "There's background sync process pending.", 'smooth-cdn-connector' )
-				: __( 'Sync is already running. Wait for the current process to finish before starting another one.', 'smooth-cdn-connector' )
+			$message
 		);
 	}
 
