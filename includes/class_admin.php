@@ -2760,6 +2760,10 @@ class Admin {
 		}
 
 		$syncable = 'enable' === $action;
+		if ( ! $syncable ) {
+			$this->sync->cancel_active_sync_processes( $attachment_ids );
+		}
+
 		$updated  = empty( $attachment_ids ) ? 0 : $this->repository->set_syncable_bulk( $attachment_ids, $syncable );
 
 		if ( $scope_action ) {

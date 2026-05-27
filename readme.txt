@@ -4,7 +4,7 @@ Tags: cdn, media, assets, performance
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPLv2 or later
 
 Connect WordPress assets to Smooth CDN for faster delivery, cleaner asset control, and flexible media sync from wp-admin.
@@ -79,6 +79,9 @@ Privacy Policy: https://smoothcdn.com/privacy
 
 == Changelog ==
 
+= 1.2.1 =
+* Hardened synchronization and unsync process handling.
+
 = 1.2.0 =
 * Added a guided setup wizard for first-time plugin configuration.
 * Adjusted synchronization process.
@@ -117,6 +120,9 @@ Privacy Policy: https://smoothcdn.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Hardens synchronization and unsync process handling.
 
 = 1.2.0 =
 Adds a guided setup wizard for first-time plugin configuration and adjusted synchronization process.

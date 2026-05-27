@@ -10,6 +10,7 @@ class Media_Sync {
 	private const IMMEDIATE_SELECTED_SYNC_TRANSIENT_PREFIX = 'smoothcc_immediate_selected_sync_';
 	private const ATTACHMENT_QUEUE_TRANSIENT_PREFIX = 'smoothcc_attachment_sync_queued_';
 	private const SYNC_LOCK_OPTION = 'smoothcc_sync_process_lock';
+	private const SYNC_CANCELLED_TRANSIENT_PREFIX = 'smoothcc_sync_cancelled_';
 	private const SYNC_LOCK_TTL = 30 * MINUTE_IN_SECONDS;
 	private const ASSET_KIND_MEDIA_ITEM = 'media_item';
 	private const ASSET_KIND_ENQUEUED_ASSET = 'enqueued_asset';
@@ -756,6 +757,10 @@ class Media_Sync {
 			return false;
 		}
 
+		if ( $this->is_sync_owner_cancelled( $owner ) ) {
+			return false;
+		}
+
 		$now  = time();
 		$lock = get_option( self::SYNC_LOCK_OPTION, [] );
 		if ( is_array( $lock ) ) {
@@ -796,6 +801,10 @@ class Media_Sync {
 			return false;
 		}
 
+		if ( $this->is_sync_owner_cancelled( $owner ) ) {
+			return false;
+		}
+
 		$lock = $this->get_active_sync_lock();
 		if ( ! is_array( $lock ) || $owner !== sanitize_key( (string) ( $lock['owner'] ?? '' ) ) ) {
 			return false;
@@ -805,6 +814,37 @@ class Media_Sync {
 		update_option( self::SYNC_LOCK_OPTION, $lock, false );
 
 		return true;
+	}
+
+	public function cancel_active_sync_processes( array $attachment_ids = [] ): void {
+		$lock = $this->get_active_sync_lock();
+		if ( is_array( $lock ) ) {
+			$owner = sanitize_key( (string) ( $lock['owner'] ?? '' ) );
+			if ( '' !== $owner ) {
+				set_transient( $this->sync_cancelled_transient_key( $owner ), 1, self::SYNC_LOCK_TTL );
+				$this->release_sync_lock( $owner );
+			}
+		}
+
+		wp_clear_scheduled_hook( self::IMMEDIATE_SELECTED_SYNC_HOOK );
+		$this->clear_queued_attachment_syncs( $attachment_ids );
+	}
+
+	public function is_sync_owner_cancelled( string $owner ): bool {
+		$owner = sanitize_key( $owner );
+		if ( '' === $owner ) {
+			return false;
+		}
+
+		return false !== get_transient( $this->sync_cancelled_transient_key( $owner ) );
+	}
+
+	public function clear_queued_attachment_syncs( array $attachment_ids ): void {
+		foreach ( array_unique( array_map( 'intval', $attachment_ids ) ) as $attachment_id ) {
+			if ( $attachment_id > 0 ) {
+				$this->clear_attachment_sync_queued( $attachment_id );
+			}
+		}
 	}
 
 	public function release_sync_lock( string $owner ): void {
@@ -884,6 +924,13 @@ class Media_Sync {
 			return $summary;
 		}
 
+		$active_lock = $this->get_active_sync_lock( false );
+		$sync_owner  = is_array( $active_lock ) ? sanitize_key( (string) ( $active_lock['owner'] ?? '' ) ) : '';
+		if ( '' !== $sync_owner && $this->is_sync_owner_cancelled( $sync_owner ) ) {
+			$summary['skipped'] = count( $attachment_ids );
+			return $summary;
+		}
+
 		$attachment_ids = array_values(
 			array_filter(
 				array_map( 'intval', $attachment_ids ),
@@ -903,6 +950,11 @@ class Media_Sync {
 		$assets_by_attachment = [];
 
 		foreach ( $items as $item ) {
+			if ( '' !== $sync_owner && $this->is_sync_owner_cancelled( $sync_owner ) ) {
+				$summary['skipped'] += count( $items ) - (int) $summary['processed'];
+				return $summary;
+			}
+
 			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
 			$asset_kind    = sanitize_key( (string) ( $item['asset_kind'] ?? self::ASSET_KIND_MEDIA_ITEM ) );
 			if ( 0 === $attachment_id || ! in_array( $asset_kind, [ self::ASSET_KIND_MEDIA_ITEM, self::ASSET_KIND_ENQUEUED_ASSET ], true ) ) {
@@ -1010,6 +1062,11 @@ class Media_Sync {
 		}
 
 		if ( empty( $assets_to_sync ) ) {
+			return $summary;
+		}
+
+		if ( '' !== $sync_owner && $this->is_sync_owner_cancelled( $sync_owner ) ) {
+			$summary['skipped'] += count( $assets_by_attachment );
 			return $summary;
 		}
 
@@ -3300,6 +3357,10 @@ class Media_Sync {
 
 	private function immediate_selected_sync_transient_key( string $token ): string {
 		return self::IMMEDIATE_SELECTED_SYNC_TRANSIENT_PREFIX . $token;
+	}
+
+	private function sync_cancelled_transient_key( string $owner ): string {
+		return self::SYNC_CANCELLED_TRANSIENT_PREFIX . sanitize_key( $owner );
 	}
 
 	private function attachment_queue_transient_key( int $attachment_id ): string {
