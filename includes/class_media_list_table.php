@@ -258,7 +258,11 @@ class Media_List_Table extends WP_List_Table {
 			$title = $relative_path;
 		}
 
-		$edit_url = ( 'media_item' === $asset_kind && $attachment_id > 0 ) ? get_edit_post_link( $attachment_id ) : '';
+		$edit_url = '';
+		if ( 'media_item' === $asset_kind && $attachment_id > 0 ) {
+			$edit_link = get_edit_post_link( $attachment_id );
+			$edit_url  = is_string( $edit_link ) ? trim( $edit_link ) : '';
+		}
 
 		ob_start();
 		?>

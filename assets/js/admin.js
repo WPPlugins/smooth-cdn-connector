@@ -18,6 +18,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const privacyInput = document.querySelector('input[name="privacy_accepted"]');
 
   function currentMode() {
+    if (authButton && authButton.getAttribute('data-mode')) {
+      return String(authButton.getAttribute('data-mode') || 'account');
+    }
+
     const checked = document.querySelector('input[name="connection_mode"]:checked');
     return checked ? String(checked.value || 'account') : 'account';
   }
@@ -89,19 +93,75 @@ document.addEventListener('DOMContentLoaded', () => {
     return parts.join(' | ') || fallback;
   }
 
-  async function postAction(payload) {
-    const response = await fetch(ajaxUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      },
-      body: new URLSearchParams(payload).toString(),
-    });
+  async function postAction(payload, options = {}) {
+    const timeoutMs = Number(options.timeoutMs || 0);
+    const controller = timeoutMs > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timeoutId = null;
 
-    const data = await response.json();
-    return data;
+    if (controller) {
+      timeoutId = window.setTimeout(() => {
+        controller.abort();
+      }, timeoutMs);
+    }
+
+    try {
+      const response = await fetch(ajaxUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        },
+        body: new URLSearchParams(payload).toString(),
+        signal: controller ? controller.signal : undefined,
+      });
+
+      const body = await response.text();
+      let data = null;
+
+      try {
+        data = JSON.parse(body);
+      } catch (error) {
+        return {
+          success: false,
+          data: {
+            message: response.ok ? 'Unexpected response from WordPress.' : `WordPress returned HTTP ${response.status}.`,
+            details: body ? body.slice(0, 500) : '',
+          },
+        };
+      }
+
+      if (!response.ok && data && data.success !== false) {
+        return {
+          success: false,
+          data: {
+            message: `WordPress returned HTTP ${response.status}.`,
+          },
+        };
+      }
+
+      return data;
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return {
+          success: false,
+          data: {
+            message: options.timeoutMessage || 'Request timed out before WordPress returned a response.',
+          },
+        };
+      }
+
+      return {
+        success: false,
+        data: {
+          message: error && error.message ? String(error.message) : 'Request failed before WordPress returned a response.',
+        },
+      };
+    } finally {
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+      }
+    }
   }
 
   async function pollAuth(sessionKey) {
@@ -163,6 +223,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (authButton) {
     authButton.addEventListener('click', async () => {
+      if (currentMode() === 'account') {
+        const accountUrl = String(authButton.getAttribute('data-account-url') || '');
+        if (accountUrl) {
+          window.location.href = accountUrl;
+          return;
+        }
+      }
+
       authButton.disabled = true;
       setAuthStatus('Starting authentication...');
 
@@ -171,6 +239,7 @@ document.addEventListener('DOMContentLoaded', () => {
         nonce,
         mode: currentMode(),
         privacy_accepted: privacyAccepted() ? '1' : '0',
+        wizard: authButton.getAttribute('data-wizard') === '1' ? '1' : '0',
       });
 
       if (!payload || !payload.success) {
@@ -431,12 +500,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const syncRoot = document.getElementById('smoothcc-sync-progress-root');
   if (syncRoot) {
     const syncToken = String(syncRoot.getAttribute('data-sync-token') || '');
+    const initialStatus = String(syncRoot.getAttribute('data-status') || '');
     const syncStatus = document.getElementById('smoothcc-sync-status');
     const progressBar = document.getElementById('smoothcc-sync-progress-bar');
     const progressText = document.getElementById('smoothcc-sync-progress-text');
     const remainingEl = document.getElementById('smoothcc-sync-remaining');
     const processedEl = document.getElementById('smoothcc-sync-processed');
     const syncedEl = document.getElementById('smoothcc-sync-synced');
+    const downloadedEl = document.getElementById('smoothcc-sync-downloaded');
     const failedEl = document.getElementById('smoothcc-sync-failed');
     const skippedEl = document.getElementById('smoothcc-sync-skipped');
     const errorsWrap = document.getElementById('smoothcc-sync-errors');
@@ -456,19 +527,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.addEventListener('beforeunload', handleSyncBeforeUnload);
 
+    if (initialStatus === 'complete') {
+      syncCompleted = true;
+      window.removeEventListener('beforeunload', handleSyncBeforeUnload);
+      if (syncStatus) {
+        syncStatus.textContent = 'Sync completed.';
+      }
+      return;
+    }
+
     const runSyncChunk = async () => {
-      const payload = await postAction({
-        action: 'smoothcc_sync_process_chunk',
-        nonce,
-        sync_token: syncToken,
-      });
+      const payload = await postAction(
+        {
+          action: 'smoothcc_sync_process_chunk',
+          nonce,
+          sync_token: syncToken,
+        },
+        {
+          timeoutMs: 120000,
+          timeoutMessage: 'Sync chunk timed out after 2 minutes. Sync stopped before starting another chunk.',
+        }
+      );
 
       if (!payload || !payload.success) {
         const message = payload && payload.data && payload.data.message ? String(payload.data.message) : 'Could not process sync chunk.';
+        const details = payload && payload.data && payload.data.details ? String(payload.data.details) : '';
         if (syncStatus) {
           syncStatus.textContent = message;
           syncStatus.style.color = '#d63638';
         }
+        if (errorsWrap) {
+          errorsWrap.hidden = false;
+        }
+        renderMessages(errorsList, details ? [message, details] : [message]);
+        syncCompleted = true;
+        window.removeEventListener('beforeunload', handleSyncBeforeUnload);
         return;
       }
 
@@ -478,7 +571,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const total = Number(data.total || 0);
 
       if (syncStatus) {
-        syncStatus.textContent = data.complete ? 'Sync completed.' : 'Sync in progress...';
+        if (data.complete) {
+          syncStatus.textContent = 'Sync completed.';
+        } else if (String(data.phase || '') === 'download') {
+          syncStatus.textContent = 'Downloading assets from Smooth CDN...';
+        } else if (String(data.phase || '') === 'upload') {
+          syncStatus.textContent = 'Uploading assets to Smooth CDN...';
+        } else {
+          syncStatus.textContent = 'Building sync summary...';
+        }
       }
       if (progressBar) {
         progressBar.style.width = `${Math.max(0, Math.min(100, progress))}%`;
@@ -489,6 +590,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (remainingEl) remainingEl.textContent = String(data.remaining || 0);
       if (processedEl) processedEl.textContent = String(processed);
       if (syncedEl) syncedEl.textContent = String(data.synced || 0);
+      if (downloadedEl) downloadedEl.textContent = String(data.downloaded || 0);
       if (failedEl) failedEl.textContent = String(data.failed || 0);
       if (skippedEl) skippedEl.textContent = String(data.skipped || 0);
 
@@ -501,9 +603,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (data.complete) {
         syncCompleted = true;
         window.removeEventListener('beforeunload', handleSyncBeforeUnload);
-        window.setTimeout(() => {
-          window.location.href = String(data.redirectUrl || window.location.href);
-        }, 800);
+        if (data.redirectUrl) {
+          window.setTimeout(() => {
+            window.location.href = String(data.redirectUrl);
+          }, 800);
+        }
         return;
       }
 

@@ -21,15 +21,16 @@ class Settings {
 			'user_id'                      => '',
 			'assets_per_project'           => '',
 			'protected_assets'             => false,
-			'auto_sync_enabled'            => false,
+			'auto_sync_enabled'            => true,
 			'auto_sync_frequency'          => 'hourly',
 			'asset_mode'                   => 'sync_only',
 			'delete_cdn_assets_with_media_items' => false,
-			'media_items_sync_enabled'     => false,
+			'media_items_sync_enabled'     => true,
 			'codebase_assets_sync_enabled' => false,
 			'codebase_source_sync_defaults'=> [],
 			'sync_defaults_initialized'    => false,
 			'last_sync'                    => '',
+			'last_sync_timestamp'          => 0,
 		];
 	}
 
@@ -183,15 +184,16 @@ class Settings {
 			'user_id'                      => sanitize_text_field( (string) ( $legacy['user_id'] ?? '' ) ),
 			'assets_per_project'           => sanitize_text_field( (string) ( $legacy['assets_per_project'] ?? '' ) ),
 			'protected_assets'             => ! empty( $legacy['protected_assets'] ),
-			'auto_sync_enabled'            => ! empty( $legacy['auto_scan_sync_frequency'] ),
+			'auto_sync_enabled'            => true,
 			'auto_sync_frequency'          => sanitize_key( (string) ( $legacy['auto_scan_sync_frequency'] ?? 'hourly' ) ),
 			'asset_mode'                   => 'sync_only',
 			'delete_cdn_assets_with_media_items' => false,
-			'media_items_sync_enabled'     => false,
+			'media_items_sync_enabled'     => true,
 			'codebase_assets_sync_enabled' => false,
 			'codebase_source_sync_defaults'=> [],
 			'sync_defaults_initialized'    => false,
 			'last_sync'                    => sanitize_text_field( (string) ( $legacy['last_sync'] ?? '' ) ),
+			'last_sync_timestamp'          => 0,
 		];
 
 		update_option( self::OPTION_KEY, array_merge( $this->defaults(), $migrated ), false );

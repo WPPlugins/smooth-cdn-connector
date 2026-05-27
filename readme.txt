@@ -2,9 +2,9 @@
 Contributors: smoothcdn
 Tags: cdn, media, assets, performance
 Requires at least: 6.0
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 Connect WordPress assets to Smooth CDN for faster delivery, cleaner asset control, and flexible media sync from wp-admin.
@@ -55,7 +55,7 @@ Useful for:
 == Settings overview ==
 Key settings that affect sync behavior:
 
-* `Connection mode` lets you use Smooth CDN account auth or guest mode.
+* Guest connection lets you authenticate the connector without choosing an existing Smooth CDN account session.
 * `Auto sync frequency` controls how often scheduled WP-Cron sync runs. Available values: `hourly`, `daily`, `weekly`.
 * `Asset mode` controls whether synced assets stay local, use rewritten URLs, or whether synced media-library files are offloaded after upload.
 * `Custom subdomain` lets you use your Smooth CDN custom subdomain when the connected plan supports it.
@@ -65,7 +65,7 @@ When `Asset mode` is changed to offload, the plugin syncs enabled media and can 
 == External services ==
 This plugin connects to Smooth CDN to authenticate the site, create or reuse a connector project, upload and delete synced media assets, manage protected asset access, and optionally restore offloaded files from Smooth CDN URLs.
 
-When you connect the plugin, it sends your site domain and connection mode to Smooth CDN so the service can authenticate the session and create or reuse the related connector project.
+When you connect the plugin, it sends your site domain to Smooth CDN so the service can authenticate the session and create or reuse the related connector project.
 
 When you sync media, it sends selected media files and related asset metadata such as filenames, paths, hashes, protection settings, and project identifiers to Smooth CDN so the assets can be uploaded, updated, delivered, and managed.
 
@@ -78,6 +78,13 @@ Terms of Service: https://smoothcdn.com/terms
 Privacy Policy: https://smoothcdn.com/privacy
 
 == Changelog ==
+
+= 1.2.0 =
+* Added a guided setup wizard for first-time plugin configuration.
+* Adjusted synchronization process.
+
+= 1.1.2 =
+* Small bug fixed.
 
 = 1.1.1 =
 * Improved restore asset filtering for media variants that still belong to existing WordPress attachments.
@@ -111,7 +118,10 @@ Privacy Policy: https://smoothcdn.com/privacy
 
 == Upgrade Notice ==
 
-= 1.1.1 =
+= 1.2.0 =
+Adds a guided setup wizard for first-time plugin configuration and adjusted synchronization process.
+
+= 1.1.2 =
 Improves restore asset filtering for existing media variants.
 
 == License ==

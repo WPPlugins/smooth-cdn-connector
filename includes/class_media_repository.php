@@ -6,12 +6,17 @@ defined( 'ABSPATH' ) || exit;
 
 class Media_Repository {
 	public const OPTION_KEY = 'scdn_cdn_connector_media_store';
+	public const MEDIA_ITEM_META_KEY = '_smoothcdn_cdn_connector_media_item';
+
+	private bool $media_items_migrated = false;
 
 	public function all(): array {
-		$items = get_option( self::OPTION_KEY, [] );
-		if ( ! is_array( $items ) ) {
-			return [];
-		}
+		$this->maybe_migrate_media_items_to_postmeta();
+
+		$items = array_merge(
+			$this->load_option_items(),
+			$this->load_media_item_meta_items()
+		);
 
 		$items = array_values(
 			array_filter(
@@ -36,7 +41,18 @@ class Media_Repository {
 	}
 
 	public function find( int $attachment_id ): ?array {
-		foreach ( $this->all() as $item ) {
+		if ( 0 === $attachment_id ) {
+			return null;
+		}
+
+		$this->maybe_migrate_media_items_to_postmeta();
+
+		$item = $this->load_media_item_meta( $attachment_id );
+		if ( is_array( $item ) ) {
+			return $item;
+		}
+
+		foreach ( $this->load_option_items() as $item ) {
 			if ( (int) ( $item['attachment_id'] ?? 0 ) === $attachment_id ) {
 				return $item;
 			}
@@ -46,14 +62,14 @@ class Media_Repository {
 	}
 
 	public function find_enqueued_asset_by_path( string $relative_path, string $source_url = '' ): ?array {
-		$relative_path      = wp_normalize_path( trim( $relative_path ) );
-		$normalized_source  = $this->normalize_source_url( $source_url );
+		$relative_path     = wp_normalize_path( trim( $relative_path ) );
+		$normalized_source = $this->normalize_source_url( $source_url );
 
 		if ( '' === $relative_path && '' === $normalized_source ) {
 			return null;
 		}
 
-		foreach ( $this->all() as $item ) {
+		foreach ( $this->load_option_items() as $item ) {
 			if ( sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== 'enqueued_asset' ) {
 				continue;
 			}
@@ -81,7 +97,7 @@ class Media_Repository {
 			return null;
 		}
 
-		foreach ( $this->all() as $item ) {
+		foreach ( $this->load_option_items() as $item ) {
 			if ( sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== 'enqueued_asset' ) {
 				continue;
 			}
@@ -112,14 +128,15 @@ class Media_Repository {
 			return [];
 		}
 
-		return array_values(
-			array_filter(
-				$this->all(),
-				static function ( array $item ) use ( $normalized ): bool {
-					return isset( $normalized[ (int) ( $item['attachment_id'] ?? 0 ) ] );
-				}
-			)
-		);
+		$items = [];
+		foreach ( array_keys( $normalized ) as $attachment_id ) {
+			$item = $this->find( (int) $attachment_id );
+			if ( is_array( $item ) ) {
+				$items[] = $item;
+			}
+		}
+
+		return $items;
 	}
 
 	public function find_by_source_origin_key( string $source_origin_key, string $asset_kind = '' ): array {
@@ -170,16 +187,11 @@ class Media_Repository {
 			return;
 		}
 
-		$items        = $this->all();
-		$index_by_id  = [];
-		$now          = current_time( 'mysql' );
+		$this->maybe_migrate_media_items_to_postmeta();
 
-		foreach ( $items as $index => $item ) {
-			$item_id = (int) ( $item['attachment_id'] ?? 0 );
-			if ( 0 !== $item_id ) {
-				$index_by_id[ $item_id ] = $index;
-			}
-		}
+		$option_items = $this->load_option_items();
+		$index_by_id  = $this->index_items_by_attachment_id( $option_items );
+		$now          = current_time( 'mysql' );
 
 		foreach ( $entries as $attachment_id => $payload ) {
 			$attachment_id = (int) $attachment_id;
@@ -187,54 +199,27 @@ class Media_Repository {
 				continue;
 			}
 
-			$existing = isset( $index_by_id[ $attachment_id ] ) ? $items[ $index_by_id[ $attachment_id ] ] : [];
-			$item     = array_merge(
-				[
-					'attachment_id'   => $attachment_id,
-					'asset_kind'      => 'media_item',
-					'source_handle'   => '',
-					'source_scope'    => '',
-					'source_origin_key'   => '',
-					'source_origin_type'  => '',
-					'source_origin_label' => '',
-					'title'           => '',
-					'mime_type'       => '',
-					'relative_path'   => '',
-					'local_file_path' => '',
-					'local_offloaded' => false,
-					'upload_path'     => '',
-					'upload_filename' => '',
-					'file_size'       => 0,
-					'is_protected'    => false,
-					'syncable'        => true,
-					'sync_status'     => 'pending',
-					'asset_id'        => '',
-					'public_url'      => '',
-					'uploaded_targets'=> [],
-					'last_synced_at'  => '',
-					'last_synced_hash'=> '',
-					'last_error'      => '',
-					'updated_at'      => $now,
-				],
-				$existing,
-				$payload
-			);
+			$asset_kind = sanitize_key( (string) ( $payload['asset_kind'] ?? ( $attachment_id > 0 ? 'media_item' : 'enqueued_asset' ) ) );
+			if ( 'media_item' === $asset_kind && $attachment_id > 0 ) {
+				$existing = $this->load_media_item_meta( $attachment_id );
+				$item     = $this->normalize_item( $attachment_id, $payload, is_array( $existing ) ? $existing : [], $now );
+				update_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY, $item );
+				continue;
+			}
 
-			$item['attachment_id'] = $attachment_id;
-			$item['is_protected']  = array_key_exists( 'is_protected', $item ) ? ! empty( $item['is_protected'] ) : false;
-			$item['local_offloaded'] = array_key_exists( 'local_offloaded', $item ) ? ! empty( $item['local_offloaded'] ) : false;
-			$item['syncable']      = array_key_exists( 'syncable', $item ) ? ! empty( $item['syncable'] ) : true;
-			$item['updated_at']    = $now;
+			$existing = isset( $index_by_id[ $attachment_id ] ) ? $option_items[ $index_by_id[ $attachment_id ] ] : [];
+			$item     = $this->normalize_item( $attachment_id, $payload, $existing, $now );
+			$item['asset_kind'] = '' !== $asset_kind ? $asset_kind : 'enqueued_asset';
 
 			if ( isset( $index_by_id[ $attachment_id ] ) ) {
-				$items[ $index_by_id[ $attachment_id ] ] = $item;
+				$option_items[ $index_by_id[ $attachment_id ] ] = $item;
 			} else {
-				$items[]                       = $item;
-				$index_by_id[ $attachment_id ] = count( $items ) - 1;
+				$option_items[]                  = $item;
+				$index_by_id[ $attachment_id ] = count( $option_items ) - 1;
 			}
 		}
 
-		update_option( self::OPTION_KEY, array_values( $items ), false );
+		$this->save_option_items( $option_items );
 	}
 
 	public function remove( int $attachment_id ): void {
@@ -242,16 +227,21 @@ class Media_Repository {
 			return;
 		}
 
-		$items = array_values(
-			array_filter(
-				$this->all(),
-				static function ( array $item ) use ( $attachment_id ): bool {
-					return (int) ( $item['attachment_id'] ?? 0 ) !== $attachment_id;
-				}
+		if ( $attachment_id > 0 ) {
+			delete_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY );
+			return;
+		}
+
+		$this->save_option_items(
+			array_values(
+				array_filter(
+					$this->load_option_items(),
+					static function ( array $item ) use ( $attachment_id ): bool {
+						return (int) ( $item['attachment_id'] ?? 0 ) !== $attachment_id;
+					}
+				)
 			)
 		);
-
-		update_option( self::OPTION_KEY, $items, false );
 	}
 
 	public function set_syncable( int $attachment_id, bool $syncable ): void {
@@ -259,69 +249,45 @@ class Media_Repository {
 	}
 
 	public function set_syncable_bulk( array $attachment_ids, bool $syncable ): int {
-		$normalized = [];
-		foreach ( $attachment_ids as $attachment_id ) {
-			$attachment_id = (int) $attachment_id;
-			if ( 0 !== $attachment_id ) {
-				$normalized[ $attachment_id ] = true;
-			}
-		}
-
+		$normalized = $this->normalize_id_map( $attachment_ids );
 		if ( empty( $normalized ) ) {
 			return 0;
 		}
 
-		$items   = $this->all();
-		$updated = 0;
+		return $this->update_items(
+			static function ( array $item ) use ( $normalized, $syncable ): ?array {
+				$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+				if ( ! isset( $normalized[ $attachment_id ] ) ) {
+					return null;
+				}
 
-		foreach ( $items as &$item ) {
-			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
-			if ( ! isset( $normalized[ $attachment_id ] ) ) {
-				continue;
+				$item['syncable']   = $syncable;
+				$item['updated_at'] = current_time( 'mysql' );
+
+				return $item;
 			}
-
-			$item['syncable']   = $syncable;
-			$item['updated_at'] = current_time( 'mysql' );
-			++$updated;
-		}
-		unset( $item );
-
-		update_option( self::OPTION_KEY, $items, false );
-
-		return $updated;
+		);
 	}
 
 	public function set_protected_bulk( array $attachment_ids, bool $is_protected ): int {
-		$normalized = [];
-		foreach ( $attachment_ids as $attachment_id ) {
-			$attachment_id = (int) $attachment_id;
-			if ( 0 !== $attachment_id ) {
-				$normalized[ $attachment_id ] = true;
-			}
-		}
-
+		$normalized = $this->normalize_id_map( $attachment_ids );
 		if ( empty( $normalized ) ) {
 			return 0;
 		}
 
-		$items   = $this->all();
-		$updated = 0;
+		return $this->update_items(
+			static function ( array $item ) use ( $normalized, $is_protected ): ?array {
+				$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+				if ( ! isset( $normalized[ $attachment_id ] ) ) {
+					return null;
+				}
 
-		foreach ( $items as &$item ) {
-			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
-			if ( ! isset( $normalized[ $attachment_id ] ) ) {
-				continue;
+				$item['is_protected'] = $is_protected;
+				$item['updated_at']   = current_time( 'mysql' );
+
+				return $item;
 			}
-
-			$item['is_protected'] = $is_protected;
-			$item['updated_at']   = current_time( 'mysql' );
-			++$updated;
-		}
-		unset( $item );
-
-		update_option( self::OPTION_KEY, $items, false );
-
-		return $updated;
+		);
 	}
 
 	public function count_uploaded_assets(): int {
@@ -378,7 +344,7 @@ class Media_Repository {
 						continue;
 					}
 
-					$path     = trim( (string) ( $target['path'] ?? '' ) );
+					$path     = $this->normalize_cdn_asset_directory_path( (string) ( $target['path'] ?? '' ) );
 					$filename = trim( (string) ( $target['filename'] ?? '' ) );
 					if ( '' === $filename ) {
 						continue;
@@ -409,7 +375,377 @@ class Media_Repository {
 	}
 
 	public function reset_sync_state( array $attachment_ids = [] ): void {
+		$normalized = $this->normalize_id_map( $attachment_ids );
+
+		$this->update_items(
+			static function ( array $item ) use ( $normalized ): ?array {
+				$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+				if ( ! empty( $normalized ) && ! isset( $normalized[ $attachment_id ] ) ) {
+					return null;
+				}
+
+				$item['sync_status']      = ! empty( $item['syncable'] ) ? 'pending' : 'not_selected';
+				$item['asset_id']         = '';
+				$item['local_offloaded']  = false;
+				$item['public_url']       = '';
+				$item['uploaded_targets'] = [];
+				$item['last_synced_at']   = '';
+				$item['last_synced_hash'] = '';
+				$item['last_error']       = '';
+				$item['updated_at']       = current_time( 'mysql' );
+
+				return $item;
+			}
+		);
+	}
+
+	public function remove_by_asset_kind( string $asset_kind ): void {
+		$asset_kind = sanitize_key( $asset_kind );
+		if ( '' === $asset_kind ) {
+			return;
+		}
+
+		if ( 'media_item' === $asset_kind ) {
+			$this->delete_all_media_item_meta();
+			return;
+		}
+
+		$this->save_option_items(
+			array_values(
+				array_filter(
+					$this->load_option_items(),
+					static function ( array $item ) use ( $asset_kind ): bool {
+						return sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== $asset_kind;
+					}
+				)
+			)
+		);
+	}
+
+	public function remove_missing_by_asset_kind( string $asset_kind, array $attachment_ids_to_keep, string $source_scope = '' ): void {
+		$asset_kind = sanitize_key( $asset_kind );
+		if ( '' === $asset_kind ) {
+			return;
+		}
+
+		$source_scope = sanitize_key( $source_scope );
+		$keep_map     = $this->normalize_id_map( $attachment_ids_to_keep );
+
+		if ( 'media_item' === $asset_kind ) {
+			foreach ( $this->load_media_item_meta_items() as $item ) {
+				$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+				if ( 0 !== $attachment_id && ! isset( $keep_map[ $attachment_id ] ) ) {
+					delete_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY );
+				}
+			}
+			return;
+		}
+
+		$this->save_option_items(
+			array_values(
+				array_filter(
+					$this->load_option_items(),
+					static function ( array $item ) use ( $asset_kind, $keep_map, $source_scope ): bool {
+						$item_asset_kind = sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) );
+						$item_id         = (int) ( $item['attachment_id'] ?? 0 );
+						$item_scope      = sanitize_key( (string) ( $item['source_scope'] ?? '' ) );
+
+						if ( $asset_kind !== $item_asset_kind ) {
+							return true;
+						}
+
+						if ( '' !== $source_scope && $source_scope !== $item_scope ) {
+							return true;
+						}
+
+						return isset( $keep_map[ $item_id ] );
+					}
+				)
+			)
+		);
+	}
+
+	public function disable_unsynced_items( string $asset_kind = '' ): int {
+		$asset_kind = sanitize_key( $asset_kind );
+
+		return $this->update_items(
+			static function ( array $item ) use ( $asset_kind ): ?array {
+				if ( '' !== $asset_kind && $asset_kind !== sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) ) {
+					return null;
+				}
+
+				$status   = (string) ( $item['sync_status'] ?? '' );
+				$asset_id = trim( (string) ( $item['asset_id'] ?? '' ) );
+
+				if ( 'uploaded' === $status && '' !== $asset_id ) {
+					return null;
+				}
+
+				if ( empty( $item['syncable'] ) && 'not_selected' === $status ) {
+					return null;
+				}
+
+				$item['syncable']    = false;
+				$item['sync_status'] = 'not_selected';
+				$item['updated_at']  = current_time( 'mysql' );
+
+				return $item;
+			}
+		);
+	}
+
+	public function enable_unsynced_items( string $asset_kind = '' ): int {
+		$asset_kind = sanitize_key( $asset_kind );
+
+		return $this->update_items(
+			static function ( array $item ) use ( $asset_kind ): ?array {
+				if ( '' !== $asset_kind && $asset_kind !== sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) ) {
+					return null;
+				}
+
+				$status = (string) ( $item['sync_status'] ?? '' );
+
+				if ( ! empty( $item['syncable'] ) && 'not_selected' !== $status ) {
+					return null;
+				}
+
+				$item['syncable']    = true;
+				$item['sync_status'] = 'not_selected' === $status ? 'pending' : $status;
+				$item['updated_at']  = current_time( 'mysql' );
+
+				return $item;
+			}
+		);
+	}
+
+	public function clear(): void {
+		delete_option( self::OPTION_KEY );
+		$this->delete_all_media_item_meta();
+	}
+
+	private function update_items( callable $callback ): int {
+		$this->maybe_migrate_media_items_to_postmeta();
+
+		$updated      = 0;
+		$option_items = [];
+
+		foreach ( $this->load_option_items() as $item ) {
+			$new_item = $callback( $item );
+			if ( is_array( $new_item ) ) {
+				$item = $new_item;
+				++$updated;
+			}
+			$option_items[] = $item;
+		}
+		$this->save_option_items( $option_items );
+
+		foreach ( $this->load_media_item_meta_items() as $item ) {
+			$new_item = $callback( $item );
+			if ( ! is_array( $new_item ) ) {
+				continue;
+			}
+
+			$attachment_id = (int) ( $new_item['attachment_id'] ?? 0 );
+			if ( $attachment_id <= 0 ) {
+				continue;
+			}
+
+			update_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY, $new_item );
+			++$updated;
+		}
+
+		return $updated;
+	}
+
+	private function maybe_migrate_media_items_to_postmeta(): void {
+		if ( $this->media_items_migrated ) {
+			return;
+		}
+		$this->media_items_migrated = true;
+
+		$stored = get_option( self::OPTION_KEY, [] );
+		if ( ! is_array( $stored ) || empty( $stored ) ) {
+			return;
+		}
+
+		$remaining = [];
+		$changed   = false;
+
+		foreach ( $stored as $item ) {
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+
+			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+			$asset_kind    = sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) );
+			if ( $attachment_id > 0 && 'media_item' === $asset_kind ) {
+				$item['attachment_id'] = $attachment_id;
+				$item['asset_kind']    = 'media_item';
+				update_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY, $item );
+				$changed = true;
+				continue;
+			}
+
+			$remaining[] = $item;
+		}
+
+		if ( $changed ) {
+			$this->save_option_items( $remaining );
+		}
+	}
+
+	private function load_option_items(): array {
+		$items = get_option( self::OPTION_KEY, [] );
+		if ( ! is_array( $items ) ) {
+			return [];
+		}
+
+		return array_values(
+			array_filter(
+				$items,
+				static function ( $item ): bool {
+					return is_array( $item )
+						&& ! empty( $item['attachment_id'] )
+						&& sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== 'media_item';
+				}
+			)
+		);
+	}
+
+	private function save_option_items( array $items ): void {
+		$items = array_values(
+			array_filter(
+				$items,
+				static function ( $item ): bool {
+					return is_array( $item )
+						&& ! empty( $item['attachment_id'] )
+						&& sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== 'media_item';
+				}
+			)
+		);
+
+		if ( empty( $items ) ) {
+			delete_option( self::OPTION_KEY );
+			return;
+		}
+
+		update_option( self::OPTION_KEY, $items, false );
+	}
+
+	private function load_media_item_meta_items(): array {
+		$attachment_ids = get_posts(
+			[
+				'post_type'              => 'attachment',
+				'post_status'            => 'any',
+				'posts_per_page'         => -1,
+				'fields'                 => 'ids',
+				'meta_key'               => self::MEDIA_ITEM_META_KEY,
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
+			]
+		);
+
+		if ( ! is_array( $attachment_ids ) || empty( $attachment_ids ) ) {
+			return [];
+		}
+
+		$items = [];
+		foreach ( $attachment_ids as $attachment_id ) {
+			$item = $this->load_media_item_meta( (int) $attachment_id );
+			if ( is_array( $item ) ) {
+				$items[] = $item;
+			}
+		}
+
+		return $items;
+	}
+
+	private function load_media_item_meta( int $attachment_id ): ?array {
+		if ( $attachment_id <= 0 ) {
+			return null;
+		}
+
+		$item = get_post_meta( $attachment_id, self::MEDIA_ITEM_META_KEY, true );
+		if ( ! is_array( $item ) ) {
+			return null;
+		}
+
+		$item['attachment_id'] = $attachment_id;
+		$item['asset_kind']    = 'media_item';
+
+		return $item;
+	}
+
+	private function delete_all_media_item_meta(): void {
+		global $wpdb;
+
+		delete_metadata( 'post', 0, self::MEDIA_ITEM_META_KEY, '', true );
+
+		if ( isset( $wpdb ) ) {
+			wp_cache_delete( 'last_changed', 'posts' );
+		}
+	}
+
+	private function normalize_item( int $attachment_id, array $payload, array $existing, string $now ): array {
+		$item = array_merge(
+			[
+				'attachment_id'        => $attachment_id,
+				'asset_kind'           => $attachment_id > 0 ? 'media_item' : 'enqueued_asset',
+				'source_handle'        => '',
+				'source_scope'         => '',
+				'source_origin_key'    => '',
+				'source_origin_type'   => '',
+				'source_origin_label'  => '',
+				'title'                => '',
+				'mime_type'            => '',
+				'relative_path'        => '',
+				'local_file_path'      => '',
+				'local_offloaded'      => false,
+				'upload_path'          => '',
+				'upload_filename'      => '',
+				'file_size'            => 0,
+				'is_protected'         => false,
+				'syncable'             => true,
+				'sync_status'          => 'pending',
+				'asset_id'             => '',
+				'public_url'           => '',
+				'uploaded_targets'     => [],
+				'last_synced_at'       => '',
+				'last_synced_hash'     => '',
+				'last_error'           => '',
+				'updated_at'           => $now,
+			],
+			$existing,
+			$payload
+		);
+
+		$item['attachment_id']    = $attachment_id;
+		$item['is_protected']     = array_key_exists( 'is_protected', $item ) ? ! empty( $item['is_protected'] ) : false;
+		$item['local_offloaded']  = array_key_exists( 'local_offloaded', $item ) ? ! empty( $item['local_offloaded'] ) : false;
+		$item['syncable']         = array_key_exists( 'syncable', $item ) ? ! empty( $item['syncable'] ) : true;
+		$item['uploaded_targets'] = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? array_values( $item['uploaded_targets'] ) : [];
+		$item['updated_at']       = $now;
+
+		return $item;
+	}
+
+	private function index_items_by_attachment_id( array $items ): array {
+		$index_by_id = [];
+
+		foreach ( $items as $index => $item ) {
+			$item_id = (int) ( $item['attachment_id'] ?? 0 );
+			if ( 0 !== $item_id ) {
+				$index_by_id[ $item_id ] = $index;
+			}
+		}
+
+		return $index_by_id;
+	}
+
+	private function normalize_id_map( array $attachment_ids ): array {
 		$normalized = [];
+
 		foreach ( $attachment_ids as $attachment_id ) {
 			$attachment_id = (int) $attachment_id;
 			if ( 0 !== $attachment_id ) {
@@ -417,31 +753,12 @@ class Media_Repository {
 			}
 		}
 
-		$items = $this->all();
-		foreach ( $items as &$item ) {
-			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
-			if ( ! empty( $normalized ) && ! isset( $normalized[ $attachment_id ] ) ) {
-				continue;
-			}
-
-			$item['sync_status']      = ! empty( $item['syncable'] ) ? 'pending' : 'not_selected';
-			$item['asset_id']         = '';
-			$item['local_offloaded']  = false;
-			$item['public_url']       = '';
-			$item['uploaded_targets'] = [];
-			$item['last_synced_at']   = '';
-			$item['last_synced_hash'] = '';
-			$item['last_error']       = '';
-			$item['updated_at']       = current_time( 'mysql' );
-		}
-		unset( $item );
-
-		update_option( self::OPTION_KEY, $items, false );
+		return $normalized;
 	}
 
 	private function build_uploaded_asset_target( array $item ): ?array {
-		$path         = trim( (string) ( $item['upload_path'] ?? '' ) );
-		$filename     = trim( (string) ( $item['upload_filename'] ?? '' ) );
+		$path          = $this->normalize_cdn_asset_directory_path( (string) ( $item['upload_path'] ?? '' ) );
+		$filename      = trim( (string) ( $item['upload_filename'] ?? '' ) );
 		$relative_path = wp_normalize_path( trim( (string) ( $item['relative_path'] ?? '' ) ) );
 
 		if ( '' === $filename && '' !== $relative_path ) {
@@ -450,10 +767,13 @@ class Media_Repository {
 
 		if ( '' === $path && '' !== $relative_path ) {
 			$relative_directory = wp_normalize_path( dirname( $relative_path ) );
-			$path               = '.' === $relative_directory ? '' : trim( $relative_directory, '/' );
+			$path               = '.' === $relative_directory ? '/' : $this->normalize_cdn_asset_directory_path( $relative_directory );
 		}
 
 		if ( '' === $filename ) {
+			return null;
+		}
+		if ( $this->is_scaled_image_filename( $filename ) ) {
 			return null;
 		}
 
@@ -475,7 +795,7 @@ class Media_Repository {
 		}
 
 		$targets     = [];
-		$upload_path = trim( (string) ( $item['upload_path'] ?? '' ) );
+		$upload_path = $this->normalize_cdn_asset_directory_path( (string) ( $item['upload_path'] ?? '' ) );
 
 		foreach ( $metadata['sizes'] as $size_meta ) {
 			if ( ! is_array( $size_meta ) ) {
@@ -484,6 +804,9 @@ class Media_Repository {
 
 			$filename = trim( (string) ( $size_meta['file'] ?? '' ) );
 			if ( '' === $filename ) {
+				continue;
+			}
+			if ( $this->is_scaled_image_filename( $filename ) ) {
 				continue;
 			}
 
@@ -503,89 +826,21 @@ class Media_Repository {
 		return is_string( $normalized ) ? $normalized : '';
 	}
 
-	public function remove_by_asset_kind( string $asset_kind ): void {
-		$asset_kind = sanitize_key( $asset_kind );
-		if ( '' === $asset_kind ) {
-			return;
+	private function normalize_cdn_asset_directory_path( string $path ): string {
+		$path = trim( wp_normalize_path( $path ) );
+		if ( '' === $path || '/' === $path ) {
+			return '/';
 		}
 
-		$items = array_values(
-			array_filter(
-				$this->all(),
-				static function ( array $item ) use ( $asset_kind ): bool {
-					return sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) !== $asset_kind;
-				}
-			)
-		);
-
-		update_option( self::OPTION_KEY, $items, false );
+		return preg_replace( '#/+#', '/', '/' . trim( $path, '/' ) . '/' ) ?: '/';
 	}
 
-	public function remove_missing_by_asset_kind( string $asset_kind, array $attachment_ids_to_keep, string $source_scope = '' ): void {
-		$asset_kind = sanitize_key( $asset_kind );
-		if ( '' === $asset_kind ) {
-			return;
+	private function is_scaled_image_filename( string $filename ): bool {
+		$filename = trim( wp_basename( $filename ) );
+		if ( '' === $filename ) {
+			return false;
 		}
 
-		$source_scope = sanitize_key( $source_scope );
-
-		$keep_map = [];
-		foreach ( $attachment_ids_to_keep as $attachment_id ) {
-			$attachment_id = (int) $attachment_id;
-			if ( 0 !== $attachment_id ) {
-				$keep_map[ $attachment_id ] = true;
-			}
-		}
-
-		$items = array_values(
-			array_filter(
-				$this->all(),
-				static function ( array $item ) use ( $asset_kind, $keep_map, $source_scope ): bool {
-					$item_asset_kind = sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) );
-					$item_id         = (int) ( $item['attachment_id'] ?? 0 );
-					$item_scope      = sanitize_key( (string) ( $item['source_scope'] ?? '' ) );
-
-					if ( $asset_kind !== $item_asset_kind ) {
-						return true;
-					}
-
-					if ( '' !== $source_scope && $source_scope !== $item_scope ) {
-						return true;
-					}
-
-					return isset( $keep_map[ $item_id ] );
-				}
-			)
-		);
-
-		update_option( self::OPTION_KEY, $items, false );
-	}
-
-	public function disable_unsynced_items(): int {
-		$items   = $this->all();
-		$updated = 0;
-
-		foreach ( $items as &$item ) {
-			$status   = (string) ( $item['sync_status'] ?? '' );
-			$asset_id = trim( (string) ( $item['asset_id'] ?? '' ) );
-
-			if ( 'uploaded' === $status && '' !== $asset_id ) {
-				continue;
-			}
-
-			if ( empty( $item['syncable'] ) && 'not_selected' === $status ) {
-				continue;
-			}
-
-			$item['syncable']   = false;
-			$item['sync_status'] = 'not_selected';
-			$item['updated_at'] = current_time( 'mysql' );
-			++$updated;
-		}
-		unset( $item );
-
-		update_option( self::OPTION_KEY, $items, false );
-
-		return $updated;
+		return 1 === preg_match( '/-scaled\.[^.]+$/i', $filename );
 	}
 }

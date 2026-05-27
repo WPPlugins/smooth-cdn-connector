@@ -11,5 +11,6 @@ require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_media_list_table.php';
 require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_codebase_entries_list_table.php';
 require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_unused_assets_list_table.php';
 require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_accesses_list_table.php';
+require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_collaborators_list_table.php';
 require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_admin.php';
 require_once SMOOTH_CDN_CONNECTOR_PATH . 'includes/class_plugin.php';

@@ -14,7 +14,9 @@ class Smooth_CDN_Client {
 	private const CDN_UPLOAD_URL = 'https://api.smoothcdn.com/upload/bulk';
 	private const CDN_UPLOAD_HOST = 'api.smoothcdn.com';
 	private const PUBLIC_CDN_HOST = 'cdn.smoothcdn.com';
-	private const BULK_UPLOAD_CHUNK_SIZE = 5;
+	private const BULK_UPLOAD_CHUNK_SIZE = 1;
+	private const VARIANT_UPLOAD_CHUNK_SIZE = 25;
+	private const MAX_SYNC_UPLOAD_SECONDS = 30;
 	private const BULK_DELETE_CHUNK_SIZE = 100;
 	private const STATUS_CACHE_TTL = 600;
 	private const STATUS_CACHE_TRANSIENT_PREFIX = 'smoothcc_status_payload_';
@@ -237,7 +239,89 @@ class Smooth_CDN_Client {
 				'user_id'            => $this->extract_user_id( $status_data ),
 				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
 				'connected'          => true,
-				'last_sync'          => current_time( 'mysql' ),
+			]
+		);
+
+		return [
+			'success'    => true,
+			'message'    => __( 'Login successful.', 'smooth-cdn-connector' ),
+			'project_id' => $project_id,
+		];
+	}
+
+	public function activate_integration_token( string $api_key, string $project_id, string $mode ): array {
+		$api_key    = trim( $api_key );
+		$project_id = sanitize_text_field( trim( $project_id ) );
+		if ( '' === $api_key || '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key or project ID is empty.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$headers = [
+			'Authorization' => 'Bearer ' . $api_key,
+		];
+
+		$status_response = $this->request_json( 'GET', '/api/status', [], $headers );
+		if ( empty( $status_response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not verify API key with Smooth CDN.', 'smooth-cdn-connector' ) ),
+			];
+		}
+
+		$status_data = isset( $status_response['data'] ) && is_array( $status_response['data'] ) ? $status_response['data'] : [];
+		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
+			$status_data = $status_data['data'];
+		}
+
+		$project_response = $this->request_json(
+			'GET',
+			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
+			[],
+			$headers
+		);
+
+		if ( empty( $project_response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $project_response['message'] ?? __( 'Could not fetch Smooth CDN project.', 'smooth-cdn-connector' ) ),
+			];
+		}
+
+		$project_data = isset( $project_response['data'] ) && is_array( $project_response['data'] ) ? $project_response['data'] : [];
+		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
+			$project_data = $project_data['data'];
+		}
+
+		$verified_project_id = $this->extract_project_id( $project_data );
+		if ( '' === $verified_project_id || $verified_project_id !== $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth CDN project verification failed.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		if ( 'cdn_connector' !== $this->extract_project_type( $project_data ) ) {
+			return [
+				'success' => false,
+				'message' => __( 'Selected Smooth CDN project is not a CDN Connector project.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$this->settings->update(
+			[
+				'connection_mode'    => in_array( $mode, [ 'account', 'guest' ], true ) ? $mode : 'account',
+				'access_token'       => $api_key,
+				'project_id'         => $project_id,
+				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
+				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
+				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
+				'user_plan'          => $this->extract_user_plan( $status_data ),
+				'user_id'            => $this->extract_user_id( $status_data ),
+				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
+				'connected'          => true,
 			]
 		);
 
@@ -624,6 +708,153 @@ class Smooth_CDN_Client {
 		];
 	}
 
+	public function get_project_collaborators(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$token      = trim( (string) $this->settings->get_access_token() );
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+
+		if ( '' === $token || '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => '' === $token ? __( 'API key is missing.', 'smooth-cdn-connector' ) : __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+				'data'    => [],
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			sprintf( '/projects/%s/collaborators', rawurlencode( $project_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project collaborators from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
+	public function save_project_collaborator( string $email, array $permissions, string $collaborator_id = '' ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token      = trim( (string) $this->settings->get_access_token() );
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+
+		if ( '' === $token || '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => '' === $token ? __( 'API key is missing.', 'smooth-cdn-connector' ) : __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$protected_access = ! empty( $permissions['canManageProtected'] ) || ! empty( $permissions['canReadProtected'] );
+		$payload = [
+			'canEditProject'     => ! empty( $permissions['canEditProject'] ),
+			'canCreateVersions'  => false,
+			'canPublishVersions' => false,
+			'canManageProtected' => $protected_access,
+			'canReadProtected'   => $protected_access,
+		];
+
+		$method = '' === $collaborator_id ? 'POST' : 'PATCH';
+		$path   = '' === $collaborator_id
+			? sprintf( '/projects/%s/collaborators', rawurlencode( $project_id ) )
+			: sprintf( '/projects/%s/collaborators/%s', rawurlencode( $project_id ), rawurlencode( $collaborator_id ) );
+
+		if ( '' === $collaborator_id ) {
+			$payload['email'] = $email;
+		}
+
+		$response = $this->request_json(
+			$method,
+			$path,
+			$payload,
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not save collaborator.', 'smooth-cdn-connector' ) ),
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
+	public function remove_project_collaborator( string $collaborator_id ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$token      = trim( (string) $this->settings->get_access_token() );
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		$collaborator_id = trim( $collaborator_id );
+
+		if ( '' === $token || '' === $project_id || '' === $collaborator_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Missing collaborator data.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$response = $this->request_json(
+			'DELETE',
+			sprintf( '/projects/%s/collaborators/%s', rawurlencode( $project_id ), rawurlencode( $collaborator_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not remove collaborator.', 'smooth-cdn-connector' ) ),
+				'details' => (string) ( $response['details'] ?? '' ),
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
 	public function grant_project_access( string $email, $assets, ?string $expires_at = null ): array {
 		if ( ! $this->settings->is_connected() ) {
 			return [
@@ -933,7 +1164,62 @@ class Smooth_CDN_Client {
 		];
 	}
 
+	public function update_asset_location( string $asset_id, string $path, string $filename = '' ): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$asset_id   = trim( $asset_id );
+		$path       = $this->normalize_cdn_asset_path( $path );
+		$filename   = trim( $filename );
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		$token      = trim( (string) $this->settings->get_access_token() );
+
+		if ( '' === $asset_id || '' === $project_id || '' === $token ) {
+			return [
+				'success' => false,
+				'message' => __( 'Asset ID, project ID, or API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$payload = [
+			'path' => $path,
+		];
+		if ( '' !== $filename ) {
+			$payload['fileName'] = $filename;
+		}
+
+		$request_path = sprintf( '/projects/%s/assets/%s', rawurlencode( $project_id ), rawurlencode( $asset_id ) );
+		$response = $this->request_json(
+			'PATCH',
+			$request_path,
+			$payload,
+			[
+				'Authorization' => 'Bearer ' . $token,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not update asset path in Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		return [
+			'success' => true,
+			'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+		];
+	}
+
 	public function upload_media_assets_bulk( array $assets ): array {
+		$started_at = microtime( true );
+
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
@@ -961,7 +1247,7 @@ class Smooth_CDN_Client {
 
 			$asset_key  = isset( $asset['id'] ) ? (string) $asset['id'] : '';
 			$file_path  = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
-			$path       = isset( $asset['path'] ) ? trim( (string) $asset['path'] ) : '';
+			$path       = isset( $asset['path'] ) ? $this->normalize_cdn_asset_path( (string) $asset['path'] ) : '/';
 			$filename   = isset( $asset['filename'] ) ? (string) $asset['filename'] : '';
 			$mime_type  = isset( $asset['mime_type'] ) ? (string) $asset['mime_type'] : 'application/octet-stream';
 			$protected  = ! empty( $asset['protected'] );
@@ -987,6 +1273,7 @@ class Smooth_CDN_Client {
 				'root_asset_key'   => '' !== $root_asset_key ? $root_asset_key : $asset_key,
 				'parent_asset_key' => $parent_asset_key,
 				'is_original'      => $is_original,
+				'skip_variants'    => true,
 			];
 		}
 
@@ -999,7 +1286,7 @@ class Smooth_CDN_Client {
 
 		$grouped_assets = [];
 		foreach ( $normalized_assets as $asset ) {
-			$path      = trim( (string) ( $asset['path'] ?? '' ) );
+			$path      = $this->normalize_cdn_asset_path( (string) ( $asset['path'] ?? '' ) );
 			$protected = ! empty( $asset['protected'] );
 			$group_key = ( $protected ? '1|' : '0|' ) . $path;
 
@@ -1061,6 +1348,11 @@ class Smooth_CDN_Client {
 					$variant_assets    = array_merge( $variant_assets, $family_variants );
 				}
 
+				if ( $this->upload_time_budget_exceeded( $started_at ) ) {
+					$results = array_replace( $results, $this->build_upload_time_budget_results( $original_assets ) );
+					continue;
+				}
+
 				$original_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $original_assets, $headers );
 				$results          = array_replace( $results, $original_results );
 
@@ -1096,7 +1388,116 @@ class Smooth_CDN_Client {
 					continue;
 				}
 
-				$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variants_to_upload, $headers );
+				foreach ( array_chunk( $variants_to_upload, self::VARIANT_UPLOAD_CHUNK_SIZE ) as $variant_upload_chunk ) {
+					if ( $this->upload_time_budget_exceeded( $started_at ) ) {
+						$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
+						continue;
+					}
+
+					$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variant_upload_chunk, $headers );
+					$results         = array_replace( $results, $variant_results );
+				}
+			}
+		}
+
+		return [
+			'success' => true,
+			'results' => $results,
+		];
+	}
+
+	public function upload_media_asset_variants_bulk( array $assets ): array {
+		$started_at = microtime( true );
+
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'results' => [],
+			];
+		}
+
+		$results    = [];
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		$token      = $this->settings->get_access_token();
+		$headers    = $this->apply_local_host_header_if_needed(
+			[
+				'Authorization' => 'Bearer ' . $token,
+			],
+			self::CDN_UPLOAD_URL,
+			self::CDN_UPLOAD_HOST
+		);
+
+		$normalized_assets = [];
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_key       = isset( $asset['id'] ) ? trim( (string) $asset['id'] ) : '';
+			$file_path       = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
+			$filename        = isset( $asset['filename'] ) ? trim( (string) $asset['filename'] ) : '';
+			$parent_asset_id = isset( $asset['parent_asset_id'] ) ? trim( (string) $asset['parent_asset_id'] ) : '';
+
+			if ( '' === $asset_key || '' === $file_path || ! is_file( $file_path ) || '' === $filename || '' === $parent_asset_id ) {
+				$results[ $asset_key ] = [
+					'success' => false,
+					'message' => __( 'Media variant is missing, invalid, or has no parent CDN asset.', 'smooth-cdn-connector' ),
+				];
+				continue;
+			}
+
+			$normalized_assets[] = [
+				'id'              => $asset_key,
+				'path'            => isset( $asset['path'] ) ? $this->normalize_cdn_asset_path( (string) $asset['path'] ) : '/',
+				'filename'        => $filename,
+				'file_path'       => $file_path,
+				'mime_type'       => isset( $asset['mime_type'] ) ? (string) $asset['mime_type'] : 'application/octet-stream',
+				'protected'       => ! empty( $asset['protected'] ),
+				'parent_asset_id' => $parent_asset_id,
+			];
+		}
+
+		if ( empty( $normalized_assets ) ) {
+			return [
+				'success' => true,
+				'results' => $results,
+			];
+		}
+
+		$grouped_assets = [];
+		foreach ( $normalized_assets as $asset ) {
+			$path      = $this->normalize_cdn_asset_path( (string) ( $asset['path'] ?? '' ) );
+			$protected = ! empty( $asset['protected'] );
+			$group_key = ( $protected ? '1|' : '0|' ) . $path;
+
+			if ( ! isset( $grouped_assets[ $group_key ] ) ) {
+				$grouped_assets[ $group_key ] = [
+					'path'      => $path,
+					'protected' => $protected,
+					'assets'    => [],
+				];
+			}
+
+			$grouped_assets[ $group_key ]['assets'][] = $asset;
+		}
+
+		foreach ( $grouped_assets as $group ) {
+			if ( ! is_array( $group ) ) {
+				continue;
+			}
+
+			$path           = trim( (string) ( $group['path'] ?? '' ) );
+			$path_protected = ! empty( $group['protected'] );
+			$path_assets    = isset( $group['assets'] ) && is_array( $group['assets'] ) ? $group['assets'] : [];
+
+			foreach ( array_chunk( $path_assets, self::VARIANT_UPLOAD_CHUNK_SIZE ) as $variant_upload_chunk ) {
+				if ( $this->upload_time_budget_exceeded( $started_at ) ) {
+					$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
+					continue;
+				}
+
+				$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variant_upload_chunk, $headers );
 				$results         = array_replace( $results, $variant_results );
 			}
 		}
@@ -1119,7 +1520,7 @@ class Smooth_CDN_Client {
 				'https://%s.smoothcdn.com%s/%s',
 				rawurlencode( $custom_subdomain ),
 				$this->encode_path_for_public_url( $path ),
-				rawurlencode( $filename )
+				$this->encode_filename_for_public_url( $filename )
 			);
 		}
 
@@ -1136,7 +1537,7 @@ class Smooth_CDN_Client {
 			rawurlencode( $user_slug ),
 			rawurlencode( $project_slug ),
 			$this->encode_path_for_public_url( $path ),
-			rawurlencode( $filename )
+			$this->encode_filename_for_public_url( $filename )
 		);
 	}
 
@@ -1282,7 +1683,7 @@ class Smooth_CDN_Client {
 			$url,
 			[
 				'method'  => strtoupper( $method ),
-				'timeout' => 30,
+				'timeout' => 20,
 				'headers' => (array) ( $payload['headers'] ?? [] ),
 				'body'    => (string) ( $payload['body'] ?? '' ),
 			]
@@ -1332,6 +1733,8 @@ class Smooth_CDN_Client {
 					[
 						'Accept'     => '*/*',
 						'User-Agent' => $this->build_http_user_agent(),
+						'Sec-CH-UA'  => '"Smooth CDN Connector";v="1", "WordPress";v="1"',
+						'Sec-CH-UA-Platform' => '"WordPress"',
 					],
 					$headers
 				),
@@ -1435,6 +1838,31 @@ class Smooth_CDN_Client {
 		foreach ( $candidates as $candidate ) {
 			if ( is_scalar( $candidate ) && '' !== trim( (string) $candidate ) ) {
 				return sanitize_text_field( (string) $candidate );
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_project_type( array $project_data ): string {
+		$candidates = [
+			$project_data['type'] ?? '',
+			$project_data['project_type'] ?? '',
+			$project_data['projectType'] ?? '',
+		];
+
+		if ( isset( $project_data['project'] ) && is_array( $project_data['project'] ) ) {
+			$candidates[] = $project_data['project']['type'] ?? '';
+			$candidates[] = $project_data['project']['project_type'] ?? '';
+			$candidates[] = $project_data['project']['projectType'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) ) {
+				$type = sanitize_key( (string) $candidate );
+				if ( '' !== $type ) {
+					return $type;
+				}
 			}
 		}
 
@@ -1733,6 +2161,10 @@ class Smooth_CDN_Client {
 				'name'     => 'force',
 				'contents' => '0',
 			],
+			[
+				'name'     => 'skipVariants',
+				'contents' => '1',
+			],
 		];
 
 		foreach ( $assets as $asset ) {
@@ -1852,6 +2284,32 @@ class Smooth_CDN_Client {
 					'asset_id'   => $asset_id,
 					'public_url' => $this->build_public_asset_url( $path, (string) ( $chunk_asset['filename'] ?? '' ) ),
 				],
+			];
+		}
+
+		return $results;
+	}
+
+	private function upload_time_budget_exceeded( float $started_at ): bool {
+		return microtime( true ) - $started_at >= self::MAX_SYNC_UPLOAD_SECONDS;
+	}
+
+	private function build_upload_time_budget_results( array $assets ): array {
+		$results = [];
+
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_key = trim( (string) ( $asset['id'] ?? '' ) );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$results[ $asset_key ] = [
+				'success' => false,
+				'message' => __( 'Upload stopped before the WordPress request timed out. Run sync again to continue with the remaining variants.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -2534,5 +2992,21 @@ class Smooth_CDN_Client {
 				$segments
 			)
 		);
+	}
+
+	private function encode_filename_for_public_url( string $filename ): string {
+		return rawurlencode( rawurldecode( trim( $filename ) ) );
+	}
+
+	private function normalize_cdn_asset_path( string $path ): string {
+		$path = trim( wp_normalize_path( $path ) );
+
+		if ( '' === $path || '/' === $path ) {
+			return '/';
+		}
+
+		$path = '/' . trim( $path, '/' ) . '/';
+
+		return preg_replace( '#/+#', '/', $path ) ?: '/';
 	}
 }

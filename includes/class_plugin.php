@@ -24,6 +24,7 @@ class Plugin {
 		$this->admin->hooks();
 
 		add_action( 'init', [ $this, 'maybe_initialize_sync_defaults' ], 5 );
+		add_action( 'init', [ $this, 'maybe_enable_auto_sync_defaults' ], 6 );
 		add_action( 'init', [ $this, 'maybe_manage_sync_schedule' ] );
 		add_action( 'init', [ $this, 'maybe_prepare_shared_connection' ], 20 );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_after_activation' ] );
@@ -39,13 +40,41 @@ class Plugin {
 		];
 
 		if ( ! $this->settings->has_explicit_sync_selection_defaults() ) {
-			$this->repository->disable_unsynced_items();
-			$update_payload['media_items_sync_enabled']      = false;
+			$update_payload['media_items_sync_enabled']      = true;
 			$update_payload['codebase_assets_sync_enabled']  = false;
 			$update_payload['codebase_source_sync_defaults'] = [];
 		}
 
 		$this->settings->update( $update_payload );
+	}
+
+	public function maybe_enable_auto_sync_defaults(): void {
+		if ( ! get_option( 'scdn_cdn_connector_codebase_auto_sync_default_corrected', false ) ) {
+			$this->settings->update(
+				[
+					'codebase_assets_sync_enabled' => false,
+				]
+			);
+			$this->repository->disable_unsynced_items( 'enqueued_asset' );
+
+			update_option( 'scdn_cdn_connector_codebase_auto_sync_default_corrected', true, false );
+		}
+
+		if ( get_option( 'scdn_cdn_connector_auto_sync_defaults_enabled_migrated', false ) ) {
+			return;
+		}
+
+		$this->settings->update(
+			[
+				'auto_sync_enabled'            => true,
+				'media_items_sync_enabled'     => true,
+				'codebase_assets_sync_enabled' => false,
+			]
+		);
+		$this->repository->enable_unsynced_items( 'media_item' );
+		$this->repository->disable_unsynced_items( 'enqueued_asset' );
+
+		update_option( 'scdn_cdn_connector_auto_sync_defaults_enabled_migrated', true, false );
 	}
 
 	public function maybe_manage_sync_schedule(): void {
