@@ -4,63 +4,74 @@ Tags: cdn, media, assets, performance
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPLv2 or later
 
-Connect WordPress assets to Smooth CDN for faster delivery, cleaner asset control, and flexible media sync from wp-admin.
+Sync, offload, protect, and deliver WordPress media and site assets through Smooth CDN.
 
 == Description ==
-Smooth CDN Connector helps you move asset delivery closer to your visitors without turning your WordPress workflow upside down.
+Smooth CDN Connector helps you connect WordPress media and site assets to Smooth CDN without changing your publishing workflow.
 
-Connect your site to Smooth CDN, choose which assets should be managed, and control sync, URL rewriting, offload, and protected delivery directly from wp-admin.
+Use it to sync selected Media Library files, serve assets through CDN URLs, offload media from local storage, restore files when needed, and manage protected asset delivery directly from wp-admin.
 
-The plugin creates or reuses a connector project for the current site, keeps a local record of asset sync state, and gives you clear admin views for media items, codebase assets, access management, and cleanup workflows.
+The plugin creates or reuses a Smooth CDN connector project for your WordPress site, keeps a local record of asset sync state, and gives you clear admin views for media items, codebase assets, access management, and cleanup workflows.
 
-This plugin does not scan REST API endpoints or generate JSON snapshots. It is focused on real site assets.
+Smooth CDN Connector is focused on real WordPress files and assets: uploads, generated image sizes, selected media files, and supported JS/CSS assets detected from active themes and plugins.
+
+This plugin does not scan REST API endpoints or generate JSON snapshots. For REST API acceleration, use Smooth API Accelerator.
 
 == Why use Smooth CDN Connector? ==
-* Deliver media and selected site assets through Smooth CDN instead of relying only on local WordPress file delivery
-* Keep control in wp-admin with selective sync, asset visibility, maintenance tools, and access management
-* Rewrite WordPress asset URLs to Smooth CDN without rebuilding your site architecture
-* Offload synced media from local storage while keeping restore and unsync flows available
-* Protect selected assets and grant time-limited access when private delivery matters
-* Monitor synced assets and review unused assets to keep your CDN footprint tidy
+* 🚀 **CDN delivery for WordPress assets** – serve selected media and site assets through Smooth CDN
+* 🖼️ **Media Library workflow** – manage sync state directly from wp-admin
+* 🔁 **URL rewriting** – rewrite uploaded media and detected JS/CSS asset URLs to Smooth CDN
+* 📦 **Media offload** – move synced media away from local storage while keeping restore flows available
+* 🔒 **Protected asset delivery** – protect selected files and grant time-limited access when needed
+* 🧹 **Unused asset review** – monitor synced assets and identify files that may no longer be used
+* 🧩 **Controlled rollout** – choose which assets stay disabled, sync to CDN, or use the enabled-assets workflow
 
 Useful for:
 * WordPress sites with growing media libraries
-* Teams that want a controlled CDN workflow without changing their publishing process overnight
-* Projects that need protected delivery for selected files
-* Sites that want to serve uploads and selected codebase assets from Smooth CDN
-* Installations that want to reduce local media storage through offload
+* Agencies and developers managing client websites
+* Content-heavy sites that want a cleaner asset delivery workflow
+* Projects that need CDN delivery without rebuilding the whole site architecture
+* Sites that want to offload selected media from local WordPress storage
+* Teams that need protected delivery for selected files
+* WordPress installations that want better control over synced and unused assets
 
 == How it works ==
-1. Connect your site to Smooth CDN with account or guest mode
-2. The plugin creates or reuses a connector project for the current WordPress site
-3. The plugin indexes WordPress media items and detects supported codebase JS/CSS assets from active themes and plugins
+1. Connect your WordPress site to Smooth CDN using account mode or guest mode
+2. The plugin creates or reuses a connector project for the current site
+3. Smooth CDN Connector indexes WordPress media items and detects supported JS/CSS assets from active themes and plugins
 4. You choose which assets should stay disabled, sync to Smooth CDN, or be managed through the enabled-assets workflow
 5. Synced media files, generated image sizes, and supported codebase assets are uploaded to Smooth CDN
-6. Depending on settings, assets can stay local, use rewritten Smooth CDN URLs, or be offloaded and restored later when needed
+6. Depending on your settings, assets can stay local, use rewritten Smooth CDN URLs, or be offloaded from local storage
+7. Offloaded media can be restored later from Smooth CDN when needed
 
 == Features ==
 * Smooth CDN account and guest authentication flows
-* Automatic project creation with type `cdn_connector`
-* Media-library based asset management instead of endpoint scanning
+* Automatic connector project creation with type `cdn_connector`
+* Media Library based asset management instead of endpoint scanning
+* Indexing for WordPress media files and generated image sizes
+* Detection of supported codebase JS/CSS assets from active themes and plugins
 * Manual and scheduled sync for enabled assets
 * Automatic re-sync when attachments change
-* URL rewriting for uploaded media and detected codebase JS/CSS assets
-* Offload mode for synced media-library files
+* URL rewriting for uploaded media and detected JS/CSS assets
+* Offload mode for synced Media Library files
+* Restore flow for offloaded media assets
 * Protected asset delivery with access grant and revoke flows
 * Unused assets view based on synced assets cross-checked against Smooth CDN usage logs
+* Access management for protected files
+* Maintenance tools for sync, unsync, restore, and cleanup workflows
 
 == Settings overview ==
 Key settings that affect sync behavior:
 
 * Guest connection lets you authenticate the connector without choosing an existing Smooth CDN account session.
 * `Auto sync frequency` controls how often scheduled WP-Cron sync runs. Available values: `hourly`, `daily`, `weekly`.
-* `Asset mode` controls whether synced assets stay local, use rewritten URLs, or whether synced media-library files are offloaded after upload.
+* `Asset mode` controls whether synced assets stay local, use rewritten URLs, or whether synced Media Library files are offloaded after upload.
 * `Custom subdomain` lets you use your Smooth CDN custom subdomain when the connected plan supports it.
 
-When `Asset mode` is changed to offload, the plugin syncs enabled media and can remove local media-library files after upload. When offload is turned off, the plugin restores local media files from Smooth CDN.
+When `Asset mode` is changed to offload, the plugin syncs enabled media and can remove local Media Library files after upload. When offload is turned off, the plugin restores local media files from Smooth CDN.
 
 == External services ==
 This plugin connects to Smooth CDN to authenticate the site, create or reuse a connector project, upload and delete synced media assets, manage protected asset access, and optionally restore offloaded files from Smooth CDN URLs.
@@ -78,6 +89,9 @@ Terms of Service: https://smoothcdn.com/terms
 Privacy Policy: https://smoothcdn.com/privacy
 
 == Changelog ==
+
+= 1.2.3 =
+* Updated plugin catalogue description.
 
 = 1.2.2 =
 * Improved sync lock expiration handling.
@@ -123,6 +137,9 @@ Privacy Policy: https://smoothcdn.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+Maintenance update.
 
 = 1.2.2 =
 Improves sync lock expiration handling.
