@@ -7,13 +7,13 @@ defined( 'ABSPATH' ) || exit;
 use WP_Error;
 
 class Smooth_CDN_Client {
-	private const API_BASE_URL = 'https://api.smoothcdn.com';
-	private const API_HOST = 'api.smoothcdn.com';
-	private const AUTH_API_BASE_URL = 'https://smoothcdn.com/api';
-	private const AUTH_API_HOST = 'smoothcdn.com';
-	private const CDN_UPLOAD_URL = 'https://api.smoothcdn.com/upload/bulk';
-	private const CDN_UPLOAD_HOST = 'api.smoothcdn.com';
-	private const PUBLIC_CDN_HOST = 'cdn.smoothcdn.com';
+	private const API_BASE_URL = 'https://api.smoothbundle.com';
+	private const API_HOST = 'api.smoothbundle.com';
+	private const AUTH_API_BASE_URL = 'https://smoothbundle.com/api';
+	private const AUTH_API_HOST = 'smoothbundle.com';
+	private const CDN_UPLOAD_URL = 'https://api.smoothbundle.com/upload/bulk';
+	private const CDN_UPLOAD_HOST = 'api.smoothbundle.com';
+	private const PUBLIC_CDN_HOST = 'cdn.smoothbundle.com';
 	private const BULK_UPLOAD_CHUNK_SIZE = 1;
 	private const VARIANT_UPLOAD_CHUNK_SIZE = 25;
 	private const MAX_SYNC_UPLOAD_SECONDS = 30;
@@ -92,7 +92,7 @@ class Smooth_CDN_Client {
 		if ( $guest && ! $privacy_accepted ) {
 			return [
 				'success' => false,
-				'message' => __( 'You must accept Smooth CDN Privacy Policy for guest mode.', 'smooth-cdn-connector' ),
+				'message' => __( 'You must accept Smooth Bundle Privacy Policy for guest mode.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -118,7 +118,7 @@ class Smooth_CDN_Client {
 		if ( '' === $key_id ) {
 			return [
 				'success' => false,
-				'message' => __( 'Invalid authentication response from Smooth CDN.', 'smooth-cdn-connector' ),
+				'message' => __( 'Invalid authentication response from Smooth Bundle.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -181,7 +181,7 @@ class Smooth_CDN_Client {
 		if ( empty( $status_response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 			];
 		}
 
@@ -210,7 +210,7 @@ class Smooth_CDN_Client {
 		if ( empty( $project_response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $project_response['message'] ?? __( 'Could not create Smooth CDN project.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $project_response['message'] ?? __( 'Could not create Smooth Bundle project.', 'smooth-cdn-connector' ) ),
 			];
 		}
 
@@ -223,7 +223,7 @@ class Smooth_CDN_Client {
 		if ( '' === $project_id ) {
 			return [
 				'success' => false,
-				'message' => __( 'Project created but project identifier is missing in Smooth CDN response.', 'smooth-cdn-connector' ),
+				'message' => __( 'Project created but project identifier is missing in Smooth Bundle response.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -267,7 +267,7 @@ class Smooth_CDN_Client {
 		if ( empty( $status_response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $status_response['message'] ?? __( 'Could not verify API key with Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not verify API key with Smooth Bundle.', 'smooth-cdn-connector' ) ),
 			];
 		}
 
@@ -286,7 +286,7 @@ class Smooth_CDN_Client {
 		if ( empty( $project_response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $project_response['message'] ?? __( 'Could not fetch Smooth CDN project.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $project_response['message'] ?? __( 'Could not fetch Smooth Bundle project.', 'smooth-cdn-connector' ) ),
 			];
 		}
 
@@ -299,14 +299,14 @@ class Smooth_CDN_Client {
 		if ( '' === $verified_project_id || $verified_project_id !== $project_id ) {
 			return [
 				'success' => false,
-				'message' => __( 'Smooth CDN project verification failed.', 'smooth-cdn-connector' ),
+				'message' => __( 'Smooth Bundle project verification failed.', 'smooth-cdn-connector' ),
 			];
 		}
 
 		if ( 'cdn_connector' !== $this->extract_project_type( $project_data ) ) {
 			return [
 				'success' => false,
-				'message' => __( 'Selected Smooth CDN project is not a CDN Connector project.', 'smooth-cdn-connector' ),
+				'message' => __( 'Selected Smooth Bundle project is not a CDN Connector project.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -336,7 +336,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -354,7 +354,7 @@ class Smooth_CDN_Client {
 			return [
 				'success' => false,
 				'cached'  => true,
-				'message' => (string) ( $cached['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $cached['message'] ?? __( 'Could not fetch account metadata from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $cached['code'] ) ? (int) $cached['code'] : 0,
 				'details' => (string) ( $cached['details'] ?? '' ),
 				'data'    => isset( $cached['data'] ) && is_array( $cached['data'] ) ? $cached['data'] : [],
@@ -381,7 +381,7 @@ class Smooth_CDN_Client {
 		if ( empty( $status_response['success'] ) ) {
 			$error_payload = [
 				'success' => false,
-				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $status_response['message'] ?? __( 'Could not fetch account metadata from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $status_response['code'] ) ? (int) $status_response['code'] : 0,
 				'details' => (string) ( $status_response['details'] ?? '' ),
 				'data'    => isset( $status_response['data'] ) && is_array( $status_response['data'] ) ? $status_response['data'] : [],
@@ -481,7 +481,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -556,7 +556,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'data'    => [],
 			];
 		}
@@ -596,7 +596,7 @@ class Smooth_CDN_Client {
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not fetch daily asset usage from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch daily asset usage from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
 				'details' => (string) ( $response['details'] ?? '' ),
 				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
@@ -615,7 +615,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'data'    => [],
 			];
 		}
@@ -643,7 +643,7 @@ class Smooth_CDN_Client {
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
 				'details' => (string) ( $response['details'] ?? '' ),
 				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
@@ -660,7 +660,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'data'    => [],
 			];
 		}
@@ -695,7 +695,7 @@ class Smooth_CDN_Client {
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project accesses from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project accesses from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
 				'details' => (string) ( $response['details'] ?? '' ),
 				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
@@ -712,7 +712,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'data'    => [],
 			];
 		}
@@ -740,7 +740,7 @@ class Smooth_CDN_Client {
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project collaborators from Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch project collaborators from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
 				'details' => (string) ( $response['details'] ?? '' ),
 				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
@@ -757,7 +757,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -817,7 +817,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -859,7 +859,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -926,7 +926,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -983,7 +983,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -1060,7 +1060,7 @@ class Smooth_CDN_Client {
 
 				return [
 					'success' => false,
-					'message' => (string) ( $response['message'] ?? __( 'Could not delete assets from Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'message' => (string) ( $response['message'] ?? __( 'Could not delete assets from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 					'details' => (string) ( $response['details'] ?? '' ),
 					'deleted' => $deleted_count,
 					'data'    => $responses,
@@ -1084,7 +1084,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -1144,7 +1144,7 @@ class Smooth_CDN_Client {
 			if ( empty( $response['success'] ) ) {
 				return [
 					'success' => false,
-					'message' => (string) ( $response['message'] ?? __( 'Could not update asset protection in Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'message' => (string) ( $response['message'] ?? __( 'Could not update asset protection in Smooth Bundle.', 'smooth-cdn-connector' ) ),
 					'details' => (string) ( $response['details'] ?? '' ),
 					'updated' => $updated_count,
 					'data'    => $responses,
@@ -1168,7 +1168,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -1205,7 +1205,7 @@ class Smooth_CDN_Client {
 		if ( empty( $response['success'] ) ) {
 			return [
 				'success' => false,
-				'message' => (string) ( $response['message'] ?? __( 'Could not update asset path in Smooth CDN.', 'smooth-cdn-connector' ) ),
+				'message' => (string) ( $response['message'] ?? __( 'Could not update asset path in Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				'details' => (string) ( $response['details'] ?? '' ),
 				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
 			];
@@ -1223,7 +1223,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'results' => [],
 			];
 		}
@@ -1412,7 +1412,7 @@ class Smooth_CDN_Client {
 		if ( ! $this->settings->is_connected() ) {
 			return [
 				'success' => false,
-				'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				'results' => [],
 			];
 		}
@@ -1517,7 +1517,7 @@ class Smooth_CDN_Client {
 		$custom_subdomain = $this->normalize_custom_subdomain( $this->settings->get( 'custom_subdomain', '' ) );
 		if ( '' !== $custom_subdomain ) {
 			return sprintf(
-				'https://%s.smoothcdn.com%s/%s',
+				'https://%s.smoothbundle.com%s/%s',
 				rawurlencode( $custom_subdomain ),
 				$this->encode_path_for_public_url( $path ),
 				$this->encode_filename_for_public_url( $filename )
@@ -1648,7 +1648,7 @@ class Smooth_CDN_Client {
 		if ( $response instanceof WP_Error ) {
 			return [
 				'success' => false,
-				'message' => __( 'Smooth CDN request failed.', 'smooth-cdn-connector' ),
+				'message' => __( 'Smooth Bundle request failed.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'data'    => [],
 				'details' => $response->get_error_message(),
@@ -1663,7 +1663,7 @@ class Smooth_CDN_Client {
 		if ( $code < 200 || $code >= 300 ) {
 			return [
 				'success' => false,
-				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth CDN request failed.', 'smooth-cdn-connector' ) ),
+				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth Bundle request failed.', 'smooth-cdn-connector' ) ),
 				'code'    => $code,
 				'data'    => $data,
 				'details' => $this->response_body_snippet( $body ),
@@ -1692,7 +1692,7 @@ class Smooth_CDN_Client {
 		if ( $response instanceof WP_Error ) {
 			return [
 				'success' => false,
-				'message' => __( 'Smooth CDN upload failed.', 'smooth-cdn-connector' ),
+				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'data'    => [],
 				'details' => $response->get_error_message(),
@@ -1707,7 +1707,7 @@ class Smooth_CDN_Client {
 		if ( $code < 200 || $code >= 300 ) {
 			return [
 				'success' => false,
-				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth CDN upload failed.', 'smooth-cdn-connector' ) ),
+				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ) ),
 				'code'    => $code,
 				'data'    => $data,
 				'details' => $this->response_body_snippet( $body ),
@@ -1744,7 +1744,7 @@ class Smooth_CDN_Client {
 		if ( $response instanceof WP_Error ) {
 			return [
 				'success' => false,
-				'message' => __( 'Could not download asset from Smooth CDN.', 'smooth-cdn-connector' ),
+				'message' => __( 'Could not download asset from Smooth Bundle.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'details' => $response->get_error_message(),
 			];
@@ -1756,7 +1756,7 @@ class Smooth_CDN_Client {
 		if ( $code < 200 || $code >= 300 ) {
 			return [
 				'success' => false,
-				'message' => __( 'Could not download asset from Smooth CDN.', 'smooth-cdn-connector' ),
+				'message' => __( 'Could not download asset from Smooth Bundle.', 'smooth-cdn-connector' ),
 				'code'    => $code,
 				'details' => $this->response_body_snippet( $body ),
 			];
@@ -1959,7 +1959,7 @@ class Smooth_CDN_Client {
 		}
 
 		$raw = preg_replace( '#^https?://#', '', $raw );
-		$raw = preg_replace( '#\.smoothcdn\.com/?$#', '', $raw );
+		$raw = preg_replace( '#\.smoothbundle\.com/?$#', '', $raw );
 		$raw = trim( (string) $raw, " \t\n\r\0\x0B./" );
 		if ( '' === $raw ) {
 			return '';
@@ -2245,7 +2245,7 @@ class Smooth_CDN_Client {
 
 				$results[ $asset_key ] = [
 					'success' => false,
-					'message' => (string) ( $response['message'] ?? __( 'Could not upload media item to Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'message' => (string) ( $response['message'] ?? __( 'Could not upload media item to Smooth Bundle.', 'smooth-cdn-connector' ) ),
 					'details' => (string) ( $response['details'] ?? '' ),
 				];
 			}

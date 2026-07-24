@@ -5,7 +5,7 @@ namespace SmoothCDN\CDNConnector;
 class Settings {
 	public const OPTION_KEY = 'scdn_cdn_connector_settings';
 	private const LEGACY_OPTION_KEY = 'scdn_api_accelerator_settings';
-	private const SHARED_AUTH_OPTION_KEY = 'smoothcdn_auth';
+	private const SHARED_AUTH_OPTION_KEY = 'smoothbundle_auth';
 	private const SHARED_AUTH_API_KEY_FIELD = 'api_key';
 
 	public function defaults(): array {

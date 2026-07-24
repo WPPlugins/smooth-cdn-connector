@@ -187,7 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (status === 'pending' || status === '') {
-      setAuthStatus('Waiting for Smooth CDN authentication...');
+      setAuthStatus('Waiting for Smooth Bundle authentication...');
       window.setTimeout(() => {
         void pollAuth(sessionKey);
       }, pollInterval);
@@ -574,9 +574,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.complete) {
           syncStatus.textContent = 'Sync completed.';
         } else if (String(data.phase || '') === 'download') {
-          syncStatus.textContent = 'Downloading assets from Smooth CDN...';
+          syncStatus.textContent = 'Downloading assets from Smooth Bundle...';
         } else if (String(data.phase || '') === 'upload') {
-          syncStatus.textContent = 'Uploading assets to Smooth CDN...';
+          syncStatus.textContent = 'Uploading assets to Smooth Bundle...';
         } else {
           syncStatus.textContent = 'Building sync summary...';
         }

@@ -616,7 +616,7 @@ class Media_Sync {
 		$cdn_response = $this->client->get_project_assets();
 		if ( empty( $cdn_response['success'] ) ) {
 			$summary['failed'] = 1;
-			$summary['errors'][] = trim( (string) ( $cdn_response['message'] ?? __( 'Could not fetch Smooth CDN assets.', 'smooth-cdn-connector' ) ) );
+			$summary['errors'][] = trim( (string) ( $cdn_response['message'] ?? __( 'Could not fetch Smooth Bundle assets.', 'smooth-cdn-connector' ) ) );
 			return $summary;
 		}
 
@@ -660,7 +660,7 @@ class Media_Sync {
 			$summary['processed']++;
 
 			if ( '' === $matched_cdn_key ) {
-				$summary['assets_to_upload'][] = $this->build_sync_plan_local_row( $item, __( 'Missing in Smooth CDN.', 'smooth-cdn-connector' ) );
+				$summary['assets_to_upload'][] = $this->build_sync_plan_local_row( $item, __( 'Missing in Smooth Bundle.', 'smooth-cdn-connector' ) );
 				continue;
 			}
 
@@ -669,7 +669,7 @@ class Media_Sync {
 			$local_is_newer = $this->timestamp_is_after_cutoff( $this->resolve_local_item_updated_timestamp( $item ), (string) $summary['last_sync_cutoff'] );
 
 			if ( $cdn_is_newer ) {
-				$summary['assets_skipped'][] = $this->build_sync_plan_combined_row( $item, $cdn_asset, __( 'Same path and filename exists in Smooth CDN and was updated after last sync.', 'smooth-cdn-connector' ) );
+				$summary['assets_skipped'][] = $this->build_sync_plan_combined_row( $item, $cdn_asset, __( 'Same path and filename exists in Smooth Bundle and was updated after last sync.', 'smooth-cdn-connector' ) );
 				continue;
 			}
 
@@ -689,7 +689,7 @@ class Media_Sync {
 			$summary['processed']++;
 			$cdn_is_newer = $this->cdn_timestamp_is_after_cutoff( $this->resolve_cdn_asset_updated_timestamp( $asset ), (string) $summary['last_sync_cutoff'] );
 			if ( $cdn_is_newer ) {
-				$summary['assets_to_download'][] = $this->build_sync_plan_cdn_row( $asset, __( 'Missing locally and updated in Smooth CDN after last sync.', 'smooth-cdn-connector' ) );
+				$summary['assets_to_download'][] = $this->build_sync_plan_cdn_row( $asset, __( 'Missing locally and updated in Smooth Bundle after last sync.', 'smooth-cdn-connector' ) );
 				continue;
 			}
 
@@ -1128,7 +1128,7 @@ class Media_Sync {
 
 				$all_success = false;
 				++$failed_assets;
-				$error_message = (string) ( $result['message'] ?? __( 'Could not upload asset to Smooth CDN.', 'smooth-cdn-connector' ) );
+				$error_message = (string) ( $result['message'] ?? __( 'Could not upload asset to Smooth Bundle.', 'smooth-cdn-connector' ) );
 				$error_details = trim( (string) ( $result['details'] ?? '' ) );
 				if ( '' !== $error_details ) {
 					$error_message .= ' | ' . $error_details;
@@ -1188,7 +1188,7 @@ class Media_Sync {
 			$summary['failed'] += max( 1, $failed_assets );
 			$summary['errors'][ $attachment_id ] = ! empty( $error_messages )
 				? implode( ' | ', array_values( array_unique( $error_messages ) ) )
-				: __( 'Could not upload asset to Smooth CDN.', 'smooth-cdn-connector' );
+				: __( 'Could not upload asset to Smooth Bundle.', 'smooth-cdn-connector' );
 			$this->repository->upsert(
 				$attachment_id,
 				[
@@ -1302,7 +1302,7 @@ class Media_Sync {
 			$result    = isset( $results[ $asset_key ] ) && is_array( $results[ $asset_key ] ) ? $results[ $asset_key ] : [];
 
 			if ( empty( $result['success'] ) ) {
-				$message = trim( (string) ( $result['message'] ?? __( 'Could not upload generated image variant to Smooth CDN.', 'smooth-cdn-connector' ) ) );
+				$message = trim( (string) ( $result['message'] ?? __( 'Could not upload generated image variant to Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 				$details = trim( (string) ( $result['details'] ?? '' ) );
 				if ( '' !== $details ) {
 					$message .= ' | ' . $details;
@@ -1428,7 +1428,7 @@ class Media_Sync {
 
 		$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
 		if ( $attachment_id > 0 ) {
-			$source_key = trim( (string) get_post_meta( $attachment_id, '_smoothcdn_cdn_asset_source_key', true ) );
+			$source_key = trim( (string) get_post_meta( $attachment_id, '_smoothbundle_cdn_asset_source_key', true ) );
 			if ( '' !== $source_key ) {
 				$source_path = dirname( $source_key );
 				$keys[]      = $this->build_location_key( '.' === $source_path ? '' : $source_path, wp_basename( $source_key ) );
@@ -1724,7 +1724,7 @@ class Media_Sync {
 			if ( empty( $targets ) ) {
 				if ( $requires_restore ) {
 					$summary['failed_ids'][]             = $attachment_id;
-					$summary['errors'][ $attachment_id ] = __( 'Could not determine how to restore the local media file from Smooth CDN.', 'smooth-cdn-connector' );
+					$summary['errors'][ $attachment_id ] = __( 'Could not determine how to restore the local media file from Smooth Bundle.', 'smooth-cdn-connector' );
 					continue;
 				}
 
@@ -1762,7 +1762,7 @@ class Media_Sync {
 
 				if ( empty( $download['success'] ) ) {
 					$item_success = false;
-					$error_message = trim( (string) ( $download['message'] ?? __( 'Could not restore local media file from Smooth CDN.', 'smooth-cdn-connector' ) ) );
+					$error_message = trim( (string) ( $download['message'] ?? __( 'Could not restore local media file from Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 					$error_details = trim( (string) ( $download['details'] ?? '' ) );
 					if ( '' !== $error_details ) {
 						$error_message .= ' | ' . $error_details;

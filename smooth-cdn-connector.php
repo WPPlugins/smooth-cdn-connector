@@ -1,16 +1,16 @@
 <?php
 /*
  * Plugin Name:         Smooth CDN Connector
- * Plugin URI:          https://smoothcdn.com/cdn-connector
- * Description:         Connect your WordPress media library with Smooth CDN and keep synced assets up to date.
+ * Plugin URI:          https://smoothbundle.com/cdn-connector
+ * Description:         Connect your WordPress media library with Smooth Bundle and keep synced assets up to date.
  * Requires at least:   6.0
  * Requires PHP:        7.4
- * Author:              Smooth CDN
- * Author URI:          https://smoothcdn.com
+ * Author:              Smooth Bundle
+ * Author URI:          https://smoothbundle.com
  * License:             GPL v2 or later
  * Text Domain:         smooth-cdn-connector
  *
- * Version:             1.2.3
+ * Version:             1.3.0
  */
 
 namespace SmoothCDN\CDNConnector;
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'SMOOTH_CDN_CONNECTOR_PATH', plugin_dir_path( __FILE__ ) );
 define( 'SMOOTH_CDN_CONNECTOR_URL', plugin_dir_url( __FILE__ ) );
-define( 'SMOOTH_CDN_CONNECTOR_VERSION', '1.2.3' );
+define( 'SMOOTH_CDN_CONNECTOR_VERSION', '1.3.0' );
 define( 'SMOOTH_CDN_CONNECTOR_TEXTDOMAIN', 'smooth-cdn-connector' );
 define( 'SMOOTH_CDN_CONNECTOR_NONCE', 'smooth_cdn_connector_nonce' );
 

@@ -6,7 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 class Media_Repository {
 	public const OPTION_KEY = 'scdn_cdn_connector_media_store';
-	public const MEDIA_ITEM_META_KEY = '_smoothcdn_cdn_connector_media_item';
+	public const MEDIA_ITEM_META_KEY = '_smoothbundle_cdn_connector_media_item';
 
 	private bool $media_items_migrated = false;
 

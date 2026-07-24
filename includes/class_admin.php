@@ -209,7 +209,7 @@ class Admin {
 			return;
 		}
 
-		$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+		$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 		wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 		exit;
 	}
@@ -261,13 +261,13 @@ class Admin {
 
 			<div class="card" style="max-width: unset;">
 				<h1 style="margin-top:0;"><?php esc_html_e( 'Welcome to Smooth CDN Connector', 'smooth-cdn-connector' ); ?></h1>
-				<p><?php esc_html_e( 'Connect your WordPress media library with Smooth CDN and keep synced assets current from one admin flow.', 'smooth-cdn-connector' ); ?></p>
+				<p><?php esc_html_e( 'Connect your WordPress media library with Smooth Bundle and keep synced assets current from one admin flow.', 'smooth-cdn-connector' ); ?></p>
 				<p style="margin-top:16px;">
 					<?php if ( $is_connected ) : ?>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=smooth-cdn-connector--assets' ) ); ?>" class="button button-secondary button-large"><?php esc_html_e( 'Open Assets', 'smooth-cdn-connector' ); ?></a>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=smooth-cdn-connector--settings' ) ); ?>" class="button button-secondary button-large" style="margin-left:8px;"><?php esc_html_e( 'Settings', 'smooth-cdn-connector' ); ?></a>
 					<?php else : ?>
-						<a href="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector' ) ); ?>" class="button button-primary button-large"><?php esc_html_e( 'Connect with Smooth CDN account', 'smooth-cdn-connector' ); ?></a>
+						<a href="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector' ) ); ?>" class="button button-primary button-large"><?php esc_html_e( 'Connect with Smooth Bundle account', 'smooth-cdn-connector' ); ?></a>
 					<?php endif; ?>
 				</p>
 			</div>
@@ -280,15 +280,15 @@ class Admin {
 			<div style="display:flex; flex-wrap:wrap; gap:16px;">
 				<div class="card" style="width: calc((100% / 4) - 12px); min-width: 240px; box-sizing: border-box;">
 					<h2><?php esc_html_e( 'Media Sync', 'smooth-cdn-connector' ); ?></h2>
-					<p><?php esc_html_e( 'Sync WordPress attachments to Smooth CDN instead of generating API snapshot files.', 'smooth-cdn-connector' ); ?></p>
+					<p><?php esc_html_e( 'Sync WordPress attachments to Smooth Bundle instead of generating API snapshot files.', 'smooth-cdn-connector' ); ?></p>
 				</div>
 				<div class="card" style="width: calc((100% / 4) - 12px); min-width: 240px; box-sizing: border-box;">
 					<h2><?php esc_html_e( 'Serve assets from CDN', 'smooth-cdn-connector' ); ?></h2>
-					<p><?php esc_html_e( 'Rewrite local media URLs to Smooth CDN public URLs so your site keeps serving the same assets from the edge.', 'smooth-cdn-connector' ); ?></p>
+					<p><?php esc_html_e( 'Rewrite local media URLs to Smooth Bundle public URLs so your site keeps serving the same assets from the edge.', 'smooth-cdn-connector' ); ?></p>
 				</div>
 				<div class="card" style="width: calc((100% / 4) - 12px); min-width: 240px; box-sizing: border-box;">
 					<h2><?php esc_html_e( 'Offload', 'smooth-cdn-connector' ); ?></h2>
-					<p><?php esc_html_e( 'Offload synced media from local storage and restore it back from Smooth CDN when you need to unsync an asset.', 'smooth-cdn-connector' ); ?></p>
+					<p><?php esc_html_e( 'Offload synced media from local storage and restore it back from Smooth Bundle when you need to unsync an asset.', 'smooth-cdn-connector' ); ?></p>
 				</div>
 				<div class="card" style="width: calc((100% / 4) - 12px); min-width: 240px; box-sizing: border-box;">
 					<h2><?php esc_html_e( 'Check unused assets', 'smooth-cdn-connector' ); ?></h2>
@@ -298,11 +298,11 @@ class Admin {
 
             <div class="card"
                  style="margin-top:20px; padding-top:16px; max-width: unset; border-left:6px solid #0086d1;">
-                <h2 style="margin-top:0;"><?php esc_html_e( 'Powered by Smooth CDN', 'smooth-cdn-connector' ); ?></h2>
-                <p><?php esc_html_e( 'Smooth CDN is a developer-first platform for globally distributing web assets.', 'smooth-cdn-connector' ); ?></p>
+                <h2 style="margin-top:0;"><?php esc_html_e( 'Powered by Smooth Bundle', 'smooth-cdn-connector' ); ?></h2>
+                <p><?php esc_html_e( 'Smooth Bundle is a developer-first platform for globally distributing web assets.', 'smooth-cdn-connector' ); ?></p>
                 <p>
-                    <a href="https://smoothcdn.com" target="_blank" rel="noopener noreferrer"
-                       class="button button-primary"><?php esc_html_e( 'Learn more about Smooth CDN', 'smooth-cdn-connector' ); ?></a>
+                    <a href="https://smoothbundle.com" target="_blank" rel="noopener noreferrer"
+                       class="button button-primary"><?php esc_html_e( 'Learn more about Smooth Bundle', 'smooth-cdn-connector' ); ?></a>
                 </p>
             </div>
 		</div>
@@ -331,29 +331,29 @@ class Admin {
 
 			<div class="card" style="max-width:760px;">
 				<?php if ( 'welcome' === $step ) : ?>
-					<h2 style="margin-top:0;"><?php esc_html_e( 'Welcome to Smooth CDN', 'smooth-cdn-connector' ); ?></h2>
-					<p><?php esc_html_e( 'Smooth CDN helps serve your WordPress media and code assets from a global CDN while keeping control inside wp-admin.', 'smooth-cdn-connector' ); ?></p>
+					<h2 style="margin-top:0;"><?php esc_html_e( 'Welcome to Smooth CDN Connector', 'smooth-cdn-connector' ); ?></h2>
+					<p><?php esc_html_e( 'Smooth CDN Connector helps serve your WordPress media and code assets from a global CDN while keeping control inside wp-admin.', 'smooth-cdn-connector' ); ?></p>
 					<p>
 						<a class="button button-primary button-large" href="<?php echo esc_url( $this->wizard_step_url( 'connect' ) ); ?>"><?php esc_html_e( 'Start setup', 'smooth-cdn-connector' ); ?></a>
 					</p>
 				<?php elseif ( 'connect' === $step ) : ?>
 					<h2 style="margin-top:0;"><?php esc_html_e( 'Connect', 'smooth-cdn-connector' ); ?></h2>
-					<p><?php esc_html_e( 'Connect your Smooth CDN account or continue in guest mode.', 'smooth-cdn-connector' ); ?></p>
+					<p><?php esc_html_e( 'Connect your Smooth Bundle account or continue in guest mode.', 'smooth-cdn-connector' ); ?></p>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:16px;">
 						<?php wp_nonce_field( 'smoothcc_start_account_connection_action', 'smoothcc_nonce' ); ?>
 						<input type="hidden" name="action" value="smoothcc_start_account_connection">
 						<input type="hidden" name="wizard" value="1">
-						<?php submit_button( __( 'Connect with Smooth CDN account', 'smooth-cdn-connector' ), 'primary large', '', false ); ?>
+						<?php submit_button( __( 'Connect with Smooth Bundle account', 'smooth-cdn-connector' ), 'primary large', '', false ); ?>
 					</form>
 					<hr>
 					<fieldset>
 						<div id="smoothcc-guest-privacy-row">
 							<label>
 								<input type="checkbox" name="privacy_accepted" value="1">
-								<?php esc_html_e( 'I agree to the Terms of Service and acknowledge the Privacy Policy of Smooth CDN.', 'smooth-cdn-connector' ); ?>
+								<?php esc_html_e( 'I agree to the Terms of Service and acknowledge the Privacy Policy of Smooth Bundle.', 'smooth-cdn-connector' ); ?>
 							</label>
-							<p><a href="https://smoothcdn.com/terms" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Terms of Service', 'smooth-cdn-connector' ); ?></a></p>
-							<p><a href="https://smoothcdn.com/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy Policy', 'smooth-cdn-connector' ); ?></a></p>
+							<p><a href="https://smoothbundle.com/terms" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Terms of Service', 'smooth-cdn-connector' ); ?></a></p>
+							<p><a href="https://smoothbundle.com/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy Policy', 'smooth-cdn-connector' ); ?></a></p>
 						</div>
 						<p>
 							<button type="button" class="button button-secondary" id="smoothcc-start-auth" data-mode="guest" data-wizard="1"><?php esc_html_e( 'Continue as guest', 'smooth-cdn-connector' ); ?></button>
@@ -365,9 +365,9 @@ class Admin {
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 						<?php wp_nonce_field( 'smoothcc_wizard_save_mode_action', 'smoothcc_nonce' ); ?>
 						<input type="hidden" name="action" value="smoothcc_wizard_save_mode">
-						<p><label><input type="radio" name="asset_mode" value="sync_only" <?php checked( 'sync_only', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync only', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Upload enabled assets to Smooth CDN and keep local WordPress URLs unchanged.', 'smooth-cdn-connector' ); ?></p>
-						<p><label><input type="radio" name="asset_mode" value="sync_rewrite_urls" <?php checked( 'sync_rewrite_urls', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync and rewrite URLs', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Upload assets and serve successfully synced media through Smooth CDN URLs.', 'smooth-cdn-connector' ); ?></p>
-						<p><label><input type="radio" name="asset_mode" value="sync_rewrite_offload" <?php checked( 'sync_rewrite_offload', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync, rewrite URLs and offload Media files', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Serve synced media from Smooth CDN and remove local files after upload.', 'smooth-cdn-connector' ); ?></p>
+						<p><label><input type="radio" name="asset_mode" value="sync_only" <?php checked( 'sync_only', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync only', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Upload enabled assets to Smooth Bundle and keep local WordPress URLs unchanged.', 'smooth-cdn-connector' ); ?></p>
+						<p><label><input type="radio" name="asset_mode" value="sync_rewrite_urls" <?php checked( 'sync_rewrite_urls', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync and rewrite URLs', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Upload assets and serve successfully synced media through Smooth Bundle URLs.', 'smooth-cdn-connector' ); ?></p>
+						<p><label><input type="radio" name="asset_mode" value="sync_rewrite_offload" <?php checked( 'sync_rewrite_offload', $asset_mode ); ?>> <strong><?php esc_html_e( 'Sync, rewrite URLs and offload Media files', 'smooth-cdn-connector' ); ?></strong></label><br><?php esc_html_e( 'Serve synced media from Smooth Bundle and remove local files after upload.', 'smooth-cdn-connector' ); ?></p>
 						<?php submit_button( __( 'Continue', 'smooth-cdn-connector' ), 'primary large', '', false ); ?>
 					</form>
 				<?php else : ?>
@@ -386,7 +386,7 @@ class Admin {
 
 	public function render_media_page(): void {
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -541,10 +541,10 @@ class Admin {
 							<td>
 								<label>
 									<input type="checkbox" name="privacy_accepted" value="1">
-									<?php esc_html_e( 'I agree to the Terms of Service and acknowledge the Privacy Policy of Smooth CDN.', 'smooth-cdn-connector' ); ?>
+									<?php esc_html_e( 'I agree to the Terms of Service and acknowledge the Privacy Policy of Smooth Bundle.', 'smooth-cdn-connector' ); ?>
 								</label>
-								<p><a href="https://smoothcdn.com/terms" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Terms of Service', 'smooth-cdn-connector' ); ?></a></p>
-								<p><a href="https://smoothcdn.com/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy Policy', 'smooth-cdn-connector' ); ?></a></p>
+								<p><a href="https://smoothbundle.com/terms" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Terms of Service', 'smooth-cdn-connector' ); ?></a></p>
+								<p><a href="https://smoothbundle.com/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy Policy', 'smooth-cdn-connector' ); ?></a></p>
 							</td>
 						</tr>
 						<tr>
@@ -577,7 +577,7 @@ class Admin {
 								<p class="description">
                                     <?php esc_html_e( 'URL rewriting uses WordPress asset hooks and only applies to assets that were uploaded successfully.', 'smooth-cdn-connector' ); ?>
                                     <br>
-                                    <?php esc_html_e( 'Offload removes local media-library files after upload and restores them back from Smooth CDN during unsync.', 'smooth-cdn-connector' ); ?>
+                                    <?php esc_html_e( 'Offload removes local media-library files after upload and restores them back from Smooth Bundle during unsync.', 'smooth-cdn-connector' ); ?>
                                 </p>
 							</td>
 						</tr>
@@ -588,7 +588,7 @@ class Admin {
 									<option value="0" <?php selected( false, $delete_cdn_assets_with_media_items ); ?>><?php esc_html_e( 'Disabled', 'smooth-cdn-connector' ); ?></option>
 									<option value="1" <?php selected( true, $delete_cdn_assets_with_media_items ); ?>><?php esc_html_e( 'Enabled', 'smooth-cdn-connector' ); ?></option>
 								</select>
-								<p class="description"><?php esc_html_e( 'When enabled, deleting a Media Library item also deletes its synced Smooth CDN assets.', 'smooth-cdn-connector' ); ?></p>
+								<p class="description"><?php esc_html_e( 'When enabled, deleting a Media Library item also deletes its synced Smooth Bundle assets.', 'smooth-cdn-connector' ); ?></p>
 							</td>
 						</tr>
 						<?php if ( $is_connected ) : ?>
@@ -608,7 +608,7 @@ class Admin {
 										/* translators: 1: default CDN URL, 2: custom subdomain example */
 										esc_html__( 'CDN subdomain to point to your project. Default one is %1$s. You can replace it with %2$s.', 'smooth-cdn-connector' ),
 										esc_html( $default_cdn_url ),
-										esc_html__( 'https://[custom-subdomain].smoothcdn.com', 'smooth-cdn-connector' )
+										esc_html__( 'https://[custom-subdomain].smoothbundle.com', 'smooth-cdn-connector' )
 									);
 									?>
 								</p>
@@ -627,9 +627,9 @@ class Admin {
                     <?php wp_nonce_field( 'smoothcc_logout_action', 'smoothcc_nonce' ); ?>
                     <input type="hidden" name="action" value="smoothcc_logout">
                     <input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
-                    <?php submit_button( __( 'Log out from Smooth CDN', 'smooth-cdn-connector' ), 'secondary', '', false ); ?>
+                    <?php submit_button( __( 'Log out from Smooth Bundle', 'smooth-cdn-connector' ), 'secondary', '', false ); ?>
                 </form>
-                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This will remove synced assets from Smooth CDN and disable all local assets. Your connection and project will stay connected. Continue?', 'smooth-cdn-connector' ) ); ?>');">
+                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This will remove synced assets from Smooth Bundle and disable all local assets. Your connection and project will stay connected. Continue?', 'smooth-cdn-connector' ) ); ?>');">
                     <?php wp_nonce_field( 'smoothcc_purge_data_action', 'smoothcc_nonce' ); ?>
                     <input type="hidden" name="action" value="smoothcc_purge_data">
                     <input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
@@ -643,7 +643,7 @@ class Admin {
 
 	public function render_unused_assets_page(): void {
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -725,9 +725,9 @@ class Admin {
 		<div class="wrap">
 			<?php $this->render_flash(); ?>
 			<h1><?php esc_html_e( 'Restore assets from CDN', 'smooth-cdn-connector' ); ?></h1>
-			<p><?php esc_html_e( 'Assets listed here still exist in Smooth CDN but no longer have a matching WordPress Media Library item.', 'smooth-cdn-connector' ); ?></p>
+			<p><?php esc_html_e( 'Assets listed here still exist in Smooth Bundle but no longer have a matching WordPress Media Library item.', 'smooth-cdn-connector' ); ?></p>
 			<?php if ( empty( $response['success'] ) ) : ?>
-				<div class="notice notice-error"><p><?php echo esc_html( (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth CDN.', 'smooth-cdn-connector' ) ) ); ?></p></div>
+				<div class="notice notice-error"><p><?php echo esc_html( (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth Bundle.', 'smooth-cdn-connector' ) ) ); ?></p></div>
 			<?php elseif ( empty( $assets ) ) : ?>
 				<p><?php esc_html_e( 'No restorable CDN assets found.', 'smooth-cdn-connector' ); ?></p>
 			<?php else : ?>
@@ -763,7 +763,7 @@ class Admin {
 
 	public function render_accesses_page(): void {
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -800,7 +800,7 @@ class Admin {
 
 	public function render_collaborators_page(): void {
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -854,7 +854,7 @@ class Admin {
 
 	public function render_grant_access_page(): void {
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -998,7 +998,7 @@ class Admin {
 			?>
 			<div class="wrap">
 				<h1><?php esc_html_e( 'Purge progress', 'smooth-cdn-connector' ); ?></h1>
-				<p><?php esc_html_e( 'Purge runs in chunks. It removes assets from Smooth CDN and disables all local assets while keeping your connection and project settings.', 'smooth-cdn-connector' ); ?></p>
+				<p><?php esc_html_e( 'Purge runs in chunks. It removes assets from Smooth Bundle and disables all local assets while keeping your connection and project settings.', 'smooth-cdn-connector' ); ?></p>
 				<div id="smoothcc-purge-progress-root" data-purge-token="<?php echo esc_attr( $purge_token ); ?>" data-settings-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--settings' ) ); ?>">
 					<p id="smoothcc-purge-status"><?php esc_html_e( 'Starting purge...', 'smooth-cdn-connector' ); ?></p>
 					<div style="max-width:720px; width:100%; background:#f0f0f1; border:1px solid #dcdcde; border-radius:4px; overflow:hidden;">
@@ -1052,7 +1052,7 @@ class Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Unsync progress', 'smooth-cdn-connector' ); ?></h1>
-			<p><?php esc_html_e( 'Unsync removes selected assets from Smooth CDN in chunks and only then disables them locally.', 'smooth-cdn-connector' ); ?></p>
+			<p><?php esc_html_e( 'Unsync removes selected assets from Smooth Bundle in chunks and only then disables them locally.', 'smooth-cdn-connector' ); ?></p>
 			<div id="smoothcc-unsync-progress-root" data-unsync-token="<?php echo esc_attr( $unsync_token ); ?>" data-assets-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--assets' ) ); ?>">
 				<p id="smoothcc-unsync-status"><?php esc_html_e( 'Starting unsync...', 'smooth-cdn-connector' ); ?></p>
 				<div style="max-width:720px; width:100%; background:#f0f0f1; border:1px solid #dcdcde; border-radius:4px; overflow:hidden;">
@@ -1105,7 +1105,7 @@ class Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Restore progress', 'smooth-cdn-connector' ); ?></h1>
-			<p><?php esc_html_e( 'Offloaded media files are being restored from Smooth CDN in chunks. Keep this page open until it finishes.', 'smooth-cdn-connector' ); ?></p>
+			<p><?php esc_html_e( 'Offloaded media files are being restored from Smooth Bundle in chunks. Keep this page open until it finishes.', 'smooth-cdn-connector' ); ?></p>
 			<div id="smoothcc-restore-progress-root" data-restore-token="<?php echo esc_attr( $restore_token ); ?>" data-settings-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--settings' ) ); ?>">
 				<p id="smoothcc-restore-status"><?php esc_html_e( 'Starting restore...', 'smooth-cdn-connector' ); ?></p>
 				<div style="max-width:720px; width:100%; background:#f0f0f1; border:1px solid #dcdcde; border-radius:4px; overflow:hidden;">
@@ -1214,8 +1214,8 @@ class Admin {
 			</tbody>
 		</table>
 		<p class="description" style="margin-top:12px;">
-			<?php esc_html_e( 'Quota for requests, bandwidth, and asset size depends on your selected Smooth CDN plan.', 'smooth-cdn-connector' ); ?>
-			<a href="https://smoothcdn.com/cdn-connector#plan-comparison" target="_blank" rel="noopener noreferrer">
+			<?php esc_html_e( 'Quota for requests, bandwidth, and asset size depends on your selected Smooth Bundle plan.', 'smooth-cdn-connector' ); ?>
+			<a href="https://smoothbundle.com/cdn-connector#plan-comparison" target="_blank" rel="noopener noreferrer">
 				<?php esc_html_e( 'More info and plan details', 'smooth-cdn-connector' ); ?>
 			</a>
 		</p>
@@ -1832,7 +1832,7 @@ class Admin {
 		}
 
 		$value = preg_replace( '#^https?://#', '', $value );
-		$value = preg_replace( '#\.smoothcdn\.com/?$#', '', $value );
+		$value = preg_replace( '#\.smoothbundle\.com/?$#', '', $value );
 		$value = trim( (string) $value, " \t\n\r\0\x0B./" );
 		if ( '' === $value ) {
 			return '';
@@ -1854,7 +1854,7 @@ class Admin {
 	}
 
 	private function build_default_asset_cdn_url( array $options, array $status_response ): string {
-		return 'https://cdn.smoothcdn.com/[user]/[project]';
+		return 'https://cdn.smoothbundle.com/[user]/[project]';
 	}
 
 	private function format_usage_metric( $current, $max, bool $as_bytes ): string {
@@ -2077,7 +2077,7 @@ class Admin {
 				'project_type' => 'cdn_connector',
 				'callback'     => $callback_url,
 			],
-			'https://smoothcdn.com/integrate'
+			'https://smoothbundle.com/integrate'
 		);
 
 		$this->safe_redirect_to_external_url( $connect_url );
@@ -2106,7 +2106,7 @@ class Admin {
 		$source     = is_array( $session ) && 'wizard' === sanitize_key( (string) ( $session['source'] ?? '' ) ) ? 'wizard' : 'settings';
 
 		if ( ! is_array( $session ) ) {
-			$this->flash( 'error', __( 'Smooth CDN integration session expired. Start connection again.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Smooth Bundle integration session expired. Start connection again.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -2114,7 +2114,7 @@ class Admin {
 		if ( '' === $api_key || '' === $project_id ) {
 			delete_transient( $this->integration_state_transient_key( $state ) );
 			delete_transient( $this->current_integration_state_transient_key() );
-			$this->flash( 'error', __( 'Smooth CDN integration callback is missing API key or project ID.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Smooth Bundle integration callback is missing API key or project ID.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'connect' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
@@ -2123,14 +2123,14 @@ class Admin {
 		if ( empty( $activate['success'] ) ) {
 			delete_transient( $this->integration_state_transient_key( $state ) );
 			delete_transient( $this->current_integration_state_transient_key() );
-			$this->flash( 'error', (string) ( $activate['message'] ?? __( 'Could not verify Smooth CDN integration.', 'smooth-cdn-connector' ) ) );
+			$this->flash( 'error', (string) ( $activate['message'] ?? __( 'Could not verify Smooth Bundle integration.', 'smooth-cdn-connector' ) ) );
 			wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'connect' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
 
 		delete_transient( $this->integration_state_transient_key( $state ) );
 		delete_transient( $this->current_integration_state_transient_key() );
-		$this->flash( 'success', __( 'Connected to Smooth CDN.', 'smooth-cdn-connector' ) );
+		$this->flash( 'success', __( 'Connected to Smooth Bundle.', 'smooth-cdn-connector' ) );
 		wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'mode' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 		exit;
 	}
@@ -2139,7 +2139,7 @@ class Admin {
 		$this->assert_admin_request( 'smoothcc_wizard_save_mode_action' );
 
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->wizard_step_url( 'connect' ) );
 			exit;
 		}
@@ -2164,7 +2164,7 @@ class Admin {
 		$this->assert_admin_request( 'smoothcc_wizard_start_sync_action' );
 
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->wizard_step_url( 'connect' ) );
 			exit;
 		}
@@ -2194,7 +2194,7 @@ class Admin {
 		$return_page = $this->resolve_return_page( 'smooth-cdn-connector--assets' );
 
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( $return_page ) );
 			exit;
 		}
@@ -2279,7 +2279,7 @@ class Admin {
 				? __( 'Connector asset data purged. Local asset cache was cleared.', 'smooth-cdn-connector' )
 				: sprintf(
 					/* translators: %d: failed delete count */
-					__( 'Connector asset data purged locally. Local asset cache was cleared. Smooth CDN delete failed for %d files.', 'smooth-cdn-connector' ),
+					__( 'Connector asset data purged locally. Local asset cache was cleared. Smooth Bundle delete failed for %d files.', 'smooth-cdn-connector' ),
 					(int) $delete_summary['failed']
 				)
 		);
@@ -2306,7 +2306,7 @@ class Admin {
 		);
 		$this->sync->maybe_schedule_auto_sync();
 
-		$this->flash( 'success', __( 'Logged out from Smooth CDN.', 'smooth-cdn-connector' ) );
+		$this->flash( 'success', __( 'Logged out from Smooth Bundle.', 'smooth-cdn-connector' ) );
 		wp_safe_redirect( $this->admin_page_url( $return_page ) );
 		exit;
 	}
@@ -2316,7 +2316,7 @@ class Admin {
 		$return_page = $this->resolve_return_page( 'smooth-cdn-connector--grant-access' );
 
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( $return_page ) );
 			exit;
 		}
@@ -2380,7 +2380,7 @@ class Admin {
 		$return_page = $this->resolve_return_page( 'smooth-cdn-connector--accesses' );
 
 		if ( ! $this->settings->is_connected() ) {
-			$this->flash( 'error', __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ) );
+			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( $return_page ) );
 			exit;
 		}
@@ -2508,7 +2508,7 @@ class Admin {
 		if ( ! $this->settings->is_connected() ) {
 			wp_send_json_error(
 				[
-					'message' => __( 'Connect to Smooth CDN first.', 'smooth-cdn-connector' ),
+					'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
 				],
 				400
 			);
@@ -2588,7 +2588,7 @@ class Admin {
 								if ( $restore_failed ) {
 									$this->flash(
 										'error',
-										(string) ( $restore['errors'][ $attachment_id ] ?? __( 'Could not restore local media file from Smooth CDN.', 'smooth-cdn-connector' ) )
+										(string) ( $restore['errors'][ $attachment_id ] ?? __( 'Could not restore local media file from Smooth Bundle.', 'smooth-cdn-connector' ) )
 									);
 									wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
 									exit;
@@ -2613,7 +2613,7 @@ class Admin {
 								$this->flash(
 									'success',
 									$restore_on_unprotect
-										? __( 'Protected flag removed and local media file restored from Smooth CDN.', 'smooth-cdn-connector' )
+										? __( 'Protected flag removed and local media file restored from Smooth Bundle.', 'smooth-cdn-connector' )
 										: (
 											$is_protected
 												? __( 'Asset marked as protected without re-uploading local files.', 'smooth-cdn-connector' )
@@ -2641,7 +2641,7 @@ class Admin {
 						if ( $restore_failed ) {
 							$this->flash(
 								'error',
-								(string) ( $restore['errors'][ $attachment_id ] ?? __( 'Could not restore local media file from Smooth CDN.', 'smooth-cdn-connector' ) )
+								(string) ( $restore['errors'][ $attachment_id ] ?? __( 'Could not restore local media file from Smooth Bundle.', 'smooth-cdn-connector' ) )
 							);
 							wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
 							exit;
@@ -2861,7 +2861,7 @@ class Admin {
 				'key_id'              => (string) ( $auth['key_id'] ?? '' ),
 				'verification_url'    => (string) ( $auth['verification_url'] ?? '' ),
 				'should_open_browser' => ! empty( $auth['should_open_browser'] ),
-				'status'              => __( 'Waiting for Smooth CDN authentication…', 'smooth-cdn-connector' ),
+				'status'              => __( 'Waiting for Smooth Bundle authentication…', 'smooth-cdn-connector' ),
 				'redirectUrl'         => $guest && $this->has_post_flag( 'wizard' ) ? $this->wizard_step_url( 'mode' ) : '',
 			]
 		);
@@ -2929,7 +2929,7 @@ class Admin {
 			wp_send_json_error( $this->build_api_error_payload( $activate, __( 'Could not activate session.', 'smooth-cdn-connector' ) ) );
 		}
 
-		$this->flash( 'success', __( 'Connected to Smooth CDN.', 'smooth-cdn-connector' ) );
+		$this->flash( 'success', __( 'Connected to Smooth Bundle.', 'smooth-cdn-connector' ) );
 
 		wp_send_json_success(
 			[
@@ -3018,7 +3018,7 @@ class Admin {
 				$restore = $this->restore_cdn_asset_as_media_item( $asset, true, true );
 				if ( empty( $restore['success'] ) ) {
 					++$state['failed'];
-					$message = trim( (string) ( $restore['message'] ?? __( 'Could not restore asset from Smooth CDN.', 'smooth-cdn-connector' ) ) );
+					$message = trim( (string) ( $restore['message'] ?? __( 'Could not restore asset from Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 					if ( '' !== $message ) {
 						$state['errors'][] = $message;
 					}
@@ -3086,7 +3086,7 @@ class Admin {
 
 		if ( empty( $delete['success'] ) ) {
 			$state['failed'] += $failed_assets;
-			$state['errors'][] = (string) ( $delete['message'] ?? __( 'Could not purge Smooth CDN assets.', 'smooth-cdn-connector' ) );
+			$state['errors'][] = (string) ( $delete['message'] ?? __( 'Could not purge Smooth Bundle assets.', 'smooth-cdn-connector' ) );
 		}
 
 		$state['remaining_ids'] = $remaining;
@@ -3156,7 +3156,7 @@ class Admin {
 
 			$restore_errors = isset( $restore['errors'] ) && is_array( $restore['errors'] ) ? $restore['errors'] : [];
 			foreach ( $failed_restore_ids as $failed_restore_id ) {
-				$error_message = trim( (string) ( $restore_errors[ $failed_restore_id ] ?? __( 'Could not restore local media file from Smooth CDN.', 'smooth-cdn-connector' ) ) );
+				$error_message = trim( (string) ( $restore_errors[ $failed_restore_id ] ?? __( 'Could not restore local media file from Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 				if ( '' !== $error_message ) {
 					$state['errors'][] = $error_message;
 				}
@@ -3168,7 +3168,7 @@ class Admin {
 			$deleted_assets = max( 0, (int) ( $delete['deleted'] ?? 0 ) );
 			if ( empty( $delete['success'] ) ) {
 				$delete_succeeded      = false;
-				$delete_failed_message = trim( (string) ( $delete['message'] ?? __( 'Could not delete assets from Smooth CDN.', 'smooth-cdn-connector' ) ) );
+				$delete_failed_message = trim( (string) ( $delete['message'] ?? __( 'Could not delete assets from Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 				$delete_failed_details = trim( (string) ( $delete['details'] ?? '' ) );
 				if ( '' !== $delete_failed_details ) {
 					$delete_failed_message .= ' | ' . $delete_failed_details;
@@ -3235,7 +3235,7 @@ class Admin {
 		$state['failed']    += count( $failed_ids );
 
 		foreach ( $failed_ids as $failed_id ) {
-			$error_message = trim( (string) ( $errors[ $failed_id ] ?? __( 'Could not restore local media file from Smooth CDN.', 'smooth-cdn-connector' ) ) );
+			$error_message = trim( (string) ( $errors[ $failed_id ] ?? __( 'Could not restore local media file from Smooth Bundle.', 'smooth-cdn-connector' ) ) );
 			if ( '' !== $error_message ) {
 				$state['errors'][] = $error_message;
 			}
@@ -3450,7 +3450,7 @@ class Admin {
 
 		$response = $this->client->get_project_assets();
 		if ( empty( $response['success'] ) ) {
-			$message = trim( (string) ( $response['message'] ?? __( 'Could not fetch Smooth CDN assets for reverse sync.', 'smooth-cdn-connector' ) ) );
+			$message = trim( (string) ( $response['message'] ?? __( 'Could not fetch Smooth Bundle assets for reverse sync.', 'smooth-cdn-connector' ) ) );
 			if ( '' !== $message ) {
 				$state['errors'][] = $message;
 			}
@@ -4161,12 +4161,12 @@ class Admin {
 
 	private function cdn_asset_was_restored_to_media_library( array $asset ): bool {
 		$asset_id = trim( (string) ( $asset['id'] ?? '' ) );
-		if ( '' !== $asset_id && $this->attachment_meta_value_exists( '_smoothcdn_cdn_asset_id', $asset_id ) ) {
+		if ( '' !== $asset_id && $this->attachment_meta_value_exists( '_smoothbundle_cdn_asset_id', $asset_id ) ) {
 			return true;
 		}
 
 		$source_key = $this->build_cdn_asset_source_key( $asset );
-		if ( '' !== $source_key && $this->attachment_meta_value_exists( '_smoothcdn_cdn_asset_source_key', $source_key ) ) {
+		if ( '' !== $source_key && $this->attachment_meta_value_exists( '_smoothbundle_cdn_asset_source_key', $source_key ) ) {
 			return true;
 		}
 
@@ -4272,7 +4272,7 @@ class Admin {
 			if ( empty( $download['success'] ) ) {
 				return [
 					'success' => false,
-					'message' => (string) ( $download['message'] ?? __( 'Could not restore asset from Smooth CDN.', 'smooth-cdn-connector' ) ),
+					'message' => (string) ( $download['message'] ?? __( 'Could not restore asset from Smooth Bundle.', 'smooth-cdn-connector' ) ),
 				];
 			}
 		}
@@ -4303,8 +4303,8 @@ class Admin {
 		}
 
 		update_post_meta( $attachment_id, '_wp_attached_file', $relative_path );
-		update_post_meta( $attachment_id, '_smoothcdn_cdn_asset_id', sanitize_text_field( (string) ( $asset['id'] ?? '' ) ) );
-		update_post_meta( $attachment_id, '_smoothcdn_cdn_asset_source_key', $this->build_cdn_asset_source_key( $asset ) );
+		update_post_meta( $attachment_id, '_smoothbundle_cdn_asset_id', sanitize_text_field( (string) ( $asset['id'] ?? '' ) ) );
+		update_post_meta( $attachment_id, '_smoothbundle_cdn_asset_source_key', $this->build_cdn_asset_source_key( $asset ) );
 
 		$variant_upload = [
 			'success'          => true,
@@ -4342,7 +4342,7 @@ class Admin {
 			if ( empty( $path_update['success'] ) ) {
 				return [
 					'success' => false,
-					'message' => (string) ( $path_update['message'] ?? __( 'Asset was restored locally, but Smooth CDN could not update its path.', 'smooth-cdn-connector' ) ),
+					'message' => (string) ( $path_update['message'] ?? __( 'Asset was restored locally, but Smooth Bundle could not update its path.', 'smooth-cdn-connector' ) ),
 				];
 			}
 		}
@@ -4350,7 +4350,7 @@ class Admin {
 		$public_url        = $this->client->build_public_asset_url( $updated_cdn_path, $updated_filename );
 		$asset['path']     = $updated_cdn_path;
 		$asset['fileName'] = $updated_filename;
-		update_post_meta( $attachment_id, '_smoothcdn_cdn_asset_source_key', $this->build_cdn_asset_source_key( $asset ) );
+		update_post_meta( $attachment_id, '_smoothbundle_cdn_asset_source_key', $this->build_cdn_asset_source_key( $asset ) );
 		$uploaded_targets  = $offload_mode ? $this->build_uploaded_targets_from_cdn_asset( $asset ) : $this->build_original_uploaded_target_from_cdn_asset( $asset );
 		$variant_last_error = '';
 
@@ -4391,7 +4391,7 @@ class Admin {
 		return [
 			'success' => true,
 			'message' => $offload_mode
-				? __( 'Asset added to the Media Library as an offloaded Smooth CDN item.', 'smooth-cdn-connector' )
+				? __( 'Asset added to the Media Library as an offloaded Smooth Bundle item.', 'smooth-cdn-connector' )
 				: __( 'Asset restored from CDN and added back to the Media Library.', 'smooth-cdn-connector' ),
 		];
 	}
