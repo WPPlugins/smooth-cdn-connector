@@ -367,6 +367,8 @@ class Media_List_Table extends WP_List_Table {
 						esc_url( $public_url ),
 						esc_html__( 'Open', 'smooth-cdn-connector' )
 					);
+				} else {
+					$actions[] = $this->render_protected_open_link( $attachment_id, $public_url );
 				}
 				$actions[] = sprintf(
 					'<button type="button" class="button button-small smoothcc-copy-url" data-copy-url="%1$s" data-copy-label="%2$s" data-copied-label="%3$s">%2$s</button>',
@@ -408,6 +410,8 @@ class Media_List_Table extends WP_List_Table {
 						<code><?php echo esc_html( (string) ( $variant['label'] ?? '' ) ); ?></code>
 						<?php if ( empty( $item['is_protected'] ) ) : ?>
 							<a class="button button-small" href="<?php echo esc_url( (string) ( $variant['url'] ?? '' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open', 'smooth-cdn-connector' ); ?></a>
+						<?php else : ?>
+							<?php echo wp_kses( $this->render_protected_open_link( $attachment_id, (string) ( $variant['url'] ?? '' ) ), $this->allowed_protected_open_link_html() ); ?>
 						<?php endif; ?>
 						<button type="button" class="button button-small smoothcc-copy-url" data-copy-url="<?php echo esc_attr( (string) ( $variant['url'] ?? '' ) ); ?>" data-copy-label="<?php echo esc_attr__( 'Copy', 'smooth-cdn-connector' ); ?>" data-copied-label="<?php echo esc_attr__( 'Copied', 'smooth-cdn-connector' ); ?>"><?php esc_html_e( 'Copy', 'smooth-cdn-connector' ); ?></button>
 					</li>
@@ -417,6 +421,41 @@ class Media_List_Table extends WP_List_Table {
 		<?php
 
 		return (string) ob_get_clean();
+	}
+
+	private function render_protected_open_link( int $attachment_id, string $asset_url ): string {
+		$asset_url = esc_url_raw( trim( $asset_url ) );
+		if ( $attachment_id <= 0 || '' === $asset_url ) {
+			return '';
+		}
+
+		$url = add_query_arg(
+			[
+				'action'        => 'smoothcc_open_protected_asset',
+				'attachment_id' => $attachment_id,
+				'asset_url'     => $asset_url,
+			],
+			admin_url( 'admin-post.php' )
+		);
+
+		$url = wp_nonce_url( $url, 'smoothcc_open_protected_asset_action', 'smoothcc_nonce' );
+
+		return sprintf(
+			'<a class="button button-small" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+			esc_url( $url ),
+			esc_html__( 'Open', 'smooth-cdn-connector' )
+		);
+	}
+
+	private function allowed_protected_open_link_html(): array {
+		return [
+			'a' => [
+				'class'  => true,
+				'href'   => true,
+				'target' => true,
+				'rel'    => true,
+			],
+		];
 	}
 
 	private function get_uploaded_image_variants( array $item ): array {

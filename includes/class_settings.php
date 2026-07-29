@@ -5,8 +5,10 @@ namespace SmoothCDN\CDNConnector;
 class Settings {
 	public const OPTION_KEY = 'scdn_cdn_connector_settings';
 	private const LEGACY_OPTION_KEY = 'scdn_api_accelerator_settings';
-	private const SHARED_AUTH_OPTION_KEY = 'smoothbundle_auth';
-	private const SHARED_AUTH_API_KEY_FIELD = 'api_key';
+	private const AUTH_OPTION_KEY = 'smoothbundle_cdn_connector_auth';
+	private const AUTH_MIGRATION_OPTION_KEY = 'smoothbundle_cdn_connector_auth_migrated';
+	private const LEGACY_SHARED_AUTH_OPTION_KEYS = [ 'smoothbundle_auth', 'smoothcdn_auth' ];
+	private const AUTH_API_KEY_FIELD = 'api_key';
 
 	public function defaults(): array {
 		return [
@@ -37,30 +39,36 @@ class Settings {
 	public function all(): array {
 		$data = $this->local_all();
 
-		$shared_token = $this->get_shared_access_token();
-		if ( '' === $shared_token ) {
+		$auth_token = $this->get_plugin_access_token();
+		if ( '' === $auth_token ) {
 			$legacy_token = trim( (string) ( $data['access_token'] ?? '' ) );
 			if ( '' !== $legacy_token ) {
-				$shared_token = $legacy_token;
+				$auth_token = $legacy_token;
 			}
 		}
 
-		$data['access_token'] = $shared_token;
+		$data['access_token'] = $auth_token;
 
 		return $data;
 	}
 
-	public function maybe_migrate_access_token_to_shared(): void {
+	public function maybe_migrate_access_token_to_plugin_auth(): void {
 		$data         = $this->local_all();
 		$legacy_token = trim( (string) ( $data['access_token'] ?? '' ) );
-		$shared_token = $this->get_shared_access_token();
+		$auth_token   = $this->get_plugin_access_token();
 
-		if ( '' === $shared_token ) {
-			$candidate = '' !== $legacy_token ? $legacy_token : $this->get_legacy_access_token_from_option( self::LEGACY_OPTION_KEY );
+		if ( get_option( self::AUTH_MIGRATION_OPTION_KEY, false ) ) {
+			return;
+		}
+
+		if ( '' === $auth_token ) {
+			$candidate = '' !== $legacy_token ? $legacy_token : $this->get_legacy_shared_access_token();
 			if ( '' !== $candidate ) {
-				$this->set_shared_access_token( $candidate );
+				$this->set_plugin_access_token( $candidate );
 			}
 		}
+
+		update_option( self::AUTH_MIGRATION_OPTION_KEY, true, false );
 
 		if ( '' === $legacy_token ) {
 			return;
@@ -74,8 +82,8 @@ class Settings {
 		return trim( (string) $this->get( 'access_token', '' ) );
 	}
 
-	public function clear_shared_access_token(): bool {
-		return $this->set_shared_access_token( '' );
+	public function clear_access_token(): bool {
+		return $this->set_plugin_access_token( '' );
 	}
 
 	public function get( string $key, $default = null ) {
@@ -96,7 +104,7 @@ class Settings {
 		$data = $this->local_all();
 
 		if ( 'access_token' === $key ) {
-			$this->set_shared_access_token( (string) $value );
+			$this->set_plugin_access_token( (string) $value );
 			$data['access_token'] = '';
 
 			return update_option( self::OPTION_KEY, $data, false );
@@ -112,7 +120,7 @@ class Settings {
 		$payload  = array_intersect_key( $payload, $defaults );
 
 		if ( array_key_exists( 'access_token', $payload ) ) {
-			$this->set_shared_access_token( (string) $payload['access_token'] );
+			$this->set_plugin_access_token( (string) $payload['access_token'] );
 			unset( $payload['access_token'] );
 		}
 
@@ -201,8 +209,40 @@ class Settings {
 		return $migrated;
 	}
 
-	private function get_shared_access_token(): string {
-		$stored = get_option( self::SHARED_AUTH_OPTION_KEY, [] );
+	private function get_plugin_access_token(): string {
+		return $this->get_access_token_from_auth_option( self::AUTH_OPTION_KEY );
+	}
+
+	private function get_legacy_shared_access_token(): string {
+		foreach ( self::LEGACY_SHARED_AUTH_OPTION_KEYS as $option_key ) {
+			$token = $this->get_access_token_from_auth_option( $option_key );
+			if ( '' !== $token ) {
+				return $token;
+			}
+		}
+
+		return '';
+	}
+
+	private function set_plugin_access_token( string $token ): bool {
+		$token = trim( $token );
+
+		if ( '' === $token ) {
+			return delete_option( self::AUTH_OPTION_KEY );
+		}
+
+		return update_option(
+			self::AUTH_OPTION_KEY,
+			[
+				self::AUTH_API_KEY_FIELD => $token,
+				'updated_at'             => current_time( 'mysql' ),
+			],
+			false
+		);
+	}
+
+	private function get_access_token_from_auth_option( string $option_key ): string {
+		$stored = get_option( $option_key, [] );
 
 		if ( is_string( $stored ) ) {
 			return trim( sanitize_text_field( $stored ) );
@@ -212,38 +252,7 @@ class Settings {
 			return '';
 		}
 
-		$token = trim( sanitize_text_field( (string) ( $stored[ self::SHARED_AUTH_API_KEY_FIELD ] ?? '' ) ) );
-		if ( '' !== $token ) {
-			return $token;
-		}
-
-		return $this->get_legacy_access_token_from_option( self::LEGACY_OPTION_KEY );
-	}
-
-	private function set_shared_access_token( string $token ): bool {
-		$token = trim( $token );
-
-		if ( '' === $token ) {
-			return delete_option( self::SHARED_AUTH_OPTION_KEY );
-		}
-
-		return update_option(
-			self::SHARED_AUTH_OPTION_KEY,
-			[
-				self::SHARED_AUTH_API_KEY_FIELD => $token,
-				'updated_at'                    => current_time( 'mysql' ),
-			],
-			false
-		);
-	}
-
-	private function get_legacy_access_token_from_option( string $option_key ): string {
-		$stored = get_option( $option_key, [] );
-		if ( ! is_array( $stored ) ) {
-			return '';
-		}
-
-		return trim( sanitize_text_field( (string) ( $stored['access_token'] ?? '' ) ) );
+		return trim( sanitize_text_field( (string) ( $stored[ self::AUTH_API_KEY_FIELD ] ?? '' ) ) );
 	}
 
 	private function sanitize_codebase_source_sync_defaults( array $defaults ): array {

@@ -26,7 +26,7 @@ class Plugin {
 		add_action( 'init', [ $this, 'maybe_initialize_sync_defaults' ], 5 );
 		add_action( 'init', [ $this, 'maybe_enable_auto_sync_defaults' ], 6 );
 		add_action( 'init', [ $this, 'maybe_manage_sync_schedule' ] );
-		add_action( 'init', [ $this, 'maybe_prepare_shared_connection' ], 20 );
+		add_action( 'init', [ $this, 'maybe_prepare_plugin_connection' ], 20 );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_after_activation' ] );
 	}
 
@@ -81,8 +81,8 @@ class Plugin {
 		$this->sync->maybe_schedule_auto_sync();
 	}
 
-	public function maybe_prepare_shared_connection(): void {
-		$this->settings->maybe_migrate_access_token_to_shared();
+	public function maybe_prepare_plugin_connection(): void {
+		$this->settings->maybe_migrate_access_token_to_plugin_auth();
 	}
 
 	public function maybe_redirect_after_activation(): void {

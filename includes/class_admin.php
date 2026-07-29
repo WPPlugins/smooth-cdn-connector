@@ -51,6 +51,7 @@ class Admin {
 		add_action( 'admin_post_smoothcc_save_collaborator', [ $this, 'handle_save_collaborator' ] );
 		add_action( 'admin_post_smoothcc_remove_collaborator', [ $this, 'handle_remove_collaborator' ] );
 		add_action( 'admin_post_smoothcc_restore_cdn_asset', [ $this, 'handle_restore_cdn_asset' ] );
+		add_action( 'admin_post_smoothcc_open_protected_asset', [ $this, 'handle_open_protected_asset' ] );
 
 		add_action( 'wp_ajax_smoothcc_auth_start', [ $this, 'handle_auth_start' ] );
 		add_action( 'wp_ajax_smoothcc_auth_poll', [ $this, 'handle_auth_poll' ] );
@@ -536,6 +537,12 @@ class Admin {
 					<tbody>
 					<?php if ( ! $is_connected ) : ?>
 						<input type="hidden" name="connection_mode" value="guest">
+						<tr>
+							<th scope="row"></th>
+							<td>
+								<a href="<?php echo esc_url( $this->account_connection_url() ); ?>" class="button button-primary"><?php esc_html_e( 'Connect with Smooth Bundle account', 'smooth-cdn-connector' ); ?></a>
+							</td>
+						</tr>
 						<tr id="smoothcc-guest-privacy-row">
 							<th scope="row"></th>
 							<td>
@@ -2291,7 +2298,7 @@ class Admin {
 		$this->assert_admin_request( 'smoothcc_logout_action' );
 		$return_page = $this->resolve_return_page( 'smooth-cdn-connector--settings' );
 
-		$this->settings->clear_shared_access_token();
+		$this->settings->clear_access_token();
 		$this->settings->update(
 			[
 				'connected'        => false,
@@ -2502,6 +2509,38 @@ class Admin {
 		exit;
 	}
 
+	public function handle_open_protected_asset(): void {
+		$this->assert_admin_request( 'smoothcc_open_protected_asset_action' );
+
+		if ( ! $this->settings->is_connected() ) {
+			wp_die( esc_html__( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
+		}
+
+		$attachment_id = (int) $this->read_request_key_param( 'attachment_id' );
+		$target_url    = esc_url_raw( $this->read_request_text_param( 'asset_url' ) );
+		$item          = $attachment_id > 0 ? $this->repository->find( $attachment_id ) : null;
+
+		if ( ! is_array( $item ) || empty( $item['is_protected'] ) ) {
+			wp_die( esc_html__( 'Protected asset is not available.', 'smooth-cdn-connector' ) );
+		}
+
+		$openable_urls = $this->collect_openable_asset_urls( $item );
+		if ( empty( $openable_urls ) ) {
+			wp_die( esc_html__( 'Protected asset is not available.', 'smooth-cdn-connector' ) );
+		}
+
+		if ( '' === $target_url || ! in_array( $target_url, $openable_urls, true ) ) {
+			wp_die( esc_html__( 'Protected asset URL is not available.', 'smooth-cdn-connector' ) );
+		}
+
+		$api_key = trim( (string) $this->settings->get_access_token() );
+		if ( '' === $api_key ) {
+			wp_die( esc_html__( 'Could not build Smooth Bundle login form.', 'smooth-cdn-connector' ) );
+		}
+
+		$this->render_auto_login_redirect_page( $api_key, $target_url );
+	}
+
 	public function handle_ajax_revoke_access(): void {
 		$this->assert_ajax_request();
 
@@ -2665,7 +2704,7 @@ class Admin {
 						}
 
 						$this->repository->set_protected_bulk( [ $attachment_id ], $is_protected );
-						$this->repository->reset_sync_state( [ $attachment_id ] );
+						$this->repository->reset_sync_state( [ $attachment_id ], true );
 
 						$summary = $this->sync->sync_selected_media_items(
 							[ $attachment_id ],
@@ -2700,7 +2739,7 @@ class Admin {
 						}
 					} elseif ( is_array( $item ) && ! empty( $item['syncable'] ) && $this->settings->is_connected() ) {
 						$this->repository->set_protected_bulk( [ $attachment_id ], $is_protected );
-						$this->repository->reset_sync_state( [ $attachment_id ] );
+						$this->repository->reset_sync_state( [ $attachment_id ], true );
 						$this->sync->queue_immediate_selected_sync(
 							[ $attachment_id ],
 							$is_protected ? 'attachment_marked_protected' : 'attachment_unmarked_protected',
@@ -4597,6 +4636,62 @@ class Admin {
 		}
 
 		return false;
+	}
+
+	private function collect_openable_asset_urls( array $item ): array {
+		$urls        = [];
+		$upload_path = trim( (string) ( $item['upload_path'] ?? '' ) );
+		$filename    = trim( (string) ( $item['upload_filename'] ?? '' ) );
+		$public_url  = esc_url_raw( trim( (string) ( $item['public_url'] ?? '' ) ) );
+
+		if ( '' !== $filename ) {
+			$urls[] = esc_url_raw( $this->client->build_public_asset_url( $upload_path, $filename ) );
+		}
+
+		if ( '' !== $public_url ) {
+			$urls[] = $public_url;
+		}
+
+		$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
+		foreach ( $uploaded_targets as $target ) {
+			if ( ! is_array( $target ) ) {
+				continue;
+			}
+
+			$target_path     = trim( (string) ( $target['path'] ?? '' ) );
+			$target_filename = trim( (string) ( $target['filename'] ?? '' ) );
+			if ( '' === $target_filename ) {
+				continue;
+			}
+
+			$urls[] = esc_url_raw( $this->client->build_public_asset_url( $target_path, $target_filename ) );
+		}
+
+		return array_values( array_unique( array_filter( $urls ) ) );
+	}
+
+	private function render_auto_login_redirect_page( string $api_key, string $next_url ): void {
+		?>
+		<!doctype html>
+		<html>
+		<head>
+			<meta charset="utf-8">
+			<title><?php esc_html_e( 'Opening protected asset...', 'smooth-cdn-connector' ); ?></title>
+		</head>
+		<body>
+		<form id="smoothcc-protected-asset-auto-login" method="post" action="<?php echo esc_url( 'https://smoothbundle.com/api/auth/login/auto' ); ?>">
+			<input type="hidden" name="api_key" value="<?php echo esc_attr( $api_key ); ?>">
+			<input type="hidden" name="next" value="<?php echo esc_attr( $next_url ); ?>">
+			<p><?php esc_html_e( 'If you are not redirected automatically, continue below.', 'smooth-cdn-connector' ); ?></p>
+			<p><button type="submit"><?php esc_html_e( 'Open protected asset', 'smooth-cdn-connector' ); ?></button></p>
+		</form>
+		<script>
+			document.getElementById('smoothcc-protected-asset-auto-login').submit();
+		</script>
+		</body>
+		</html>
+		<?php
+		exit;
 	}
 
 	private function admin_page_url( string $page ): string {

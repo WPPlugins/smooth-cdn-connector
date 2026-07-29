@@ -374,14 +374,22 @@ class Media_Repository {
 		return array_values( $targets );
 	}
 
-	public function reset_sync_state( array $attachment_ids = [] ): void {
+	public function reset_sync_state( array $attachment_ids = [], bool $preserve_offloaded_uploads = false ): void {
 		$normalized = $this->normalize_id_map( $attachment_ids );
 
 		$this->update_items(
-			static function ( array $item ) use ( $normalized ): ?array {
+			static function ( array $item ) use ( $normalized, $preserve_offloaded_uploads ): ?array {
 				$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
 				if ( ! empty( $normalized ) && ! isset( $normalized[ $attachment_id ] ) ) {
 					return null;
+				}
+
+				if ( $preserve_offloaded_uploads && ! empty( $item['local_offloaded'] ) && 'media_item' === sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) ) ) {
+					$item['sync_status'] = ! empty( $item['syncable'] ) ? 'uploaded' : 'not_selected';
+					$item['last_error']  = '';
+					$item['updated_at']  = current_time( 'mysql' );
+
+					return $item;
 				}
 
 				$item['sync_status']      = ! empty( $item['syncable'] ) ? 'pending' : 'not_selected';

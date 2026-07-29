@@ -996,6 +996,20 @@ class Media_Sync {
 
 			$attachment_assets = $this->build_sync_assets_for_item( $item );
 			if ( empty( $attachment_assets ) ) {
+				if ( $this->is_missing_local_media_item_already_uploaded( $item ) ) {
+					$this->repository->upsert(
+						$attachment_id,
+						[
+							'sync_status'     => ! empty( $item['syncable'] ) ? 'uploaded' : 'not_selected',
+							'local_offloaded' => true,
+							'file_size'       => 0,
+							'last_error'      => '',
+						]
+					);
+					++$summary['skipped'];
+					continue;
+				}
+
 				++$summary['failed'];
 				$summary['errors'][ $attachment_id ] = __( 'Local asset file is missing.', 'smooth-cdn-connector' );
 				$this->repository->upsert(
@@ -2139,7 +2153,7 @@ class Media_Sync {
 			return false;
 		}
 
-		if ( 'uploaded' !== $this->resolve_existing_sync_status( $item ) ) {
+		if ( 'uploaded' !== $this->resolve_existing_sync_status( $item ) && ! $this->has_uploaded_media_reference( $item ) ) {
 			return false;
 		}
 
@@ -2157,6 +2171,41 @@ class Media_Sync {
 		}
 
 		return '' === $file_path || ! is_file( $file_path );
+	}
+
+	private function is_missing_local_media_item_already_uploaded( array $item ): bool {
+		if ( sanitize_key( (string) ( $item['asset_kind'] ?? self::ASSET_KIND_MEDIA_ITEM ) ) !== self::ASSET_KIND_MEDIA_ITEM ) {
+			return false;
+		}
+
+		if ( ! $this->has_uploaded_media_reference( $item ) ) {
+			return false;
+		}
+
+		$file_path = wp_normalize_path( trim( (string) ( $item['local_file_path'] ?? '' ) ) );
+		if ( '' === $file_path ) {
+			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+			if ( $attachment_id > 0 ) {
+				$fallback_file_path = get_attached_file( $attachment_id );
+				$file_path          = is_string( $fallback_file_path ) ? wp_normalize_path( trim( $fallback_file_path ) ) : '';
+			}
+		}
+
+		return '' === $file_path || ! is_file( $file_path );
+	}
+
+	private function has_uploaded_media_reference( array $item ): bool {
+		if ( sanitize_key( (string) ( $item['asset_kind'] ?? self::ASSET_KIND_MEDIA_ITEM ) ) !== self::ASSET_KIND_MEDIA_ITEM ) {
+			return false;
+		}
+
+		$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
+
+		return '' !== trim( (string) ( $item['asset_id'] ?? '' ) )
+			|| '' !== trim( (string) ( $item['public_url'] ?? '' ) )
+			|| '' !== trim( (string) ( $item['last_synced_at'] ?? '' ) )
+			|| '' !== trim( (string) ( $item['last_synced_hash'] ?? '' ) )
+			|| ! empty( $uploaded_targets );
 	}
 
 	private function is_protected_media_item_offloaded_locally( array $item ): bool {
