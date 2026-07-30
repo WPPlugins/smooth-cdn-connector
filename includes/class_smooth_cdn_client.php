@@ -771,13 +771,9 @@ class Smooth_CDN_Client {
 			];
 		}
 
-		$protected_access = ! empty( $permissions['canManageProtected'] ) || ! empty( $permissions['canReadProtected'] );
 		$payload = [
-			'canEditProject'     => ! empty( $permissions['canEditProject'] ),
-			'canCreateVersions'  => false,
-			'canPublishVersions' => false,
-			'canManageProtected' => $protected_access,
-			'canReadProtected'   => $protected_access,
+			'canManageAllFiles'  => ! empty( $permissions['canManageAllFiles'] ),
+			'canManageProtected' => ! empty( $permissions['canManageProtected'] ),
 		];
 
 		$method = '' === $collaborator_id ? 'POST' : 'PATCH';

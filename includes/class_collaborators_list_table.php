@@ -190,11 +190,11 @@ class Collaborators_List_Table extends WP_List_Table {
 	private function build_permissions_label( array $item ): string {
 		$permissions = [];
 
-		if ( ! empty( $item['canEditProject'] ) || ! empty( $item['can_edit_project'] ) ) {
-			$permissions[] = __( 'edit project', 'smooth-cdn-connector' );
+		if ( ! empty( $item['canManageAllFiles'] ) || ! empty( $item['can_manage_all_files'] ) || ! empty( $item['canEditProject'] ) || ! empty( $item['can_edit_project'] ) ) {
+			$permissions[] = __( 'manage all files', 'smooth-cdn-connector' );
 		}
 
-		if ( ! empty( $item['canManageProtected'] ) || ! empty( $item['canReadProtected'] ) || ! empty( $item['can_manage_protected'] ) || ! empty( $item['can_read_protected'] ) ) {
+		if ( ! empty( $item['canManageProtected'] ) || ! empty( $item['can_manage_protected'] ) || ! empty( $item['canReadProtected'] ) || ! empty( $item['can_read_protected'] ) ) {
 			$permissions[] = __( 'protected files', 'smooth-cdn-connector' );
 		}
 

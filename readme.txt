@@ -4,7 +4,7 @@ Tags: cdn, media, assets, performance
 Requires at least: 6.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -90,6 +90,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
 
+= 1.3.2 =
+* Fixed collaborator permission keys sent to Smooth Bundle.
+
 = 1.3.1 =
 * Restored the Smooth Bundle account connection button on the settings screen.
 
@@ -143,6 +146,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.3.2 =
+Fixes collaborator permission assignment.
 
 = 1.3.1 =
 Restores the account connection button on the settings screen.

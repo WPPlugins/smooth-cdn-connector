@@ -1471,10 +1471,8 @@ class Admin {
 		$collaborator_id = $is_edit ? trim( (string) ( $collaborator['id'] ?? $collaborator['collaboratorId'] ?? $collaborator['collaborator_id'] ?? '' ) ) : '';
 		$email           = $is_edit ? trim( (string) ( $collaborator['email'] ?? $collaborator['userEmail'] ?? $collaborator['user_email'] ?? '' ) ) : '';
 		$permissions     = [
-			'canEditProject'     => $is_edit && ( ! empty( $collaborator['canEditProject'] ) || ! empty( $collaborator['can_edit_project'] ) ),
-			'canCreateVersions'  => $is_edit && ( ! empty( $collaborator['canCreateVersions'] ) || ! empty( $collaborator['can_create_versions'] ) ),
-			'canPublishVersions' => $is_edit && ( ! empty( $collaborator['canPublishVersions'] ) || ! empty( $collaborator['can_publish_versions'] ) ),
-			'canManageProtected' => $is_edit && ( ! empty( $collaborator['canManageProtected'] ) || ! empty( $collaborator['canReadProtected'] ) || ! empty( $collaborator['can_manage_protected'] ) || ! empty( $collaborator['can_read_protected'] ) ),
+			'canManageAllFiles'  => $is_edit && ( ! empty( $collaborator['canManageAllFiles'] ) || ! empty( $collaborator['can_manage_all_files'] ) || ! empty( $collaborator['canEditProject'] ) || ! empty( $collaborator['can_edit_project'] ) ),
+			'canManageProtected' => $is_edit && ( ! empty( $collaborator['canManageProtected'] ) || ! empty( $collaborator['can_manage_protected'] ) || ! empty( $collaborator['canReadProtected'] ) || ! empty( $collaborator['can_read_protected'] ) ),
 		];
 		?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width:720px;">
@@ -1496,9 +1494,8 @@ class Admin {
 					<th scope="row"><?php esc_html_e( 'Permissions', 'smooth-cdn-connector' ); ?></th>
 					<td>
 						<fieldset>
-							<label><input type="checkbox" name="can_edit_project" value="1" <?php checked( $permissions['canEditProject'] ); ?>> <?php esc_html_e( 'Can edit project data', 'smooth-cdn-connector' ); ?></label><br>
+							<label><input type="checkbox" name="can_manage_all_files" value="1" <?php checked( $permissions['canManageAllFiles'] ); ?>> <?php esc_html_e( 'Can manage all files', 'smooth-cdn-connector' ); ?></label><br>
 							<label><input type="checkbox" name="can_manage_protected" value="1" <?php checked( $permissions['canManageProtected'] ); ?>> <?php esc_html_e( 'Can manage protected files', 'smooth-cdn-connector' ); ?></label>
-							<p class="description"><?php esc_html_e( 'Protected file management also grants read access to protected files.', 'smooth-cdn-connector' ); ?></p>
 						</fieldset>
 					</td>
 				</tr>
@@ -2423,9 +2420,7 @@ class Admin {
 		$collaborator_id = $this->read_post_text_param( 'collaborator_id' );
 		$email           = sanitize_email( $this->read_post_text_param( 'email' ) );
 		$permissions     = [
-			'canEditProject'     => '1' === $this->read_post_key_param( 'can_edit_project', '0' ),
-			'canCreateVersions'  => false,
-			'canPublishVersions' => false,
+			'canManageAllFiles'  => '1' === $this->read_post_key_param( 'can_manage_all_files', '0' ),
 			'canManageProtected' => '1' === $this->read_post_key_param( 'can_manage_protected', '0' ),
 		];
 
