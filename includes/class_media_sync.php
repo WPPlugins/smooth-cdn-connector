@@ -9,6 +9,8 @@ class Media_Sync {
 	public const IMMEDIATE_SELECTED_SYNC_HOOK = 'scdn_cdn_connector_immediate_selected_sync_event';
 	private const IMMEDIATE_SELECTED_SYNC_TRANSIENT_PREFIX = 'smoothcc_immediate_selected_sync_';
 	private const ATTACHMENT_QUEUE_TRANSIENT_PREFIX = 'smoothcc_attachment_sync_queued_';
+	private const ATTACHMENT_METADATA_SYNC_TRANSIENT_PREFIX = 'smoothcc_attachment_metadata_sync_';
+	private const ATTACHMENT_METADATA_SYNC_DELAY = 5;
 	private const SYNC_LOCK_OPTION = 'smoothcc_sync_process_lock';
 	private const SYNC_CANCELLED_TRANSIENT_PREFIX = 'smoothcc_sync_cancelled_';
 	private const SYNC_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
@@ -32,6 +34,8 @@ class Media_Sync {
 		add_action( self::CRON_HOOK, [ $this, 'run_scheduled_sync' ] );
 		add_action( self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $this, 'run_immediate_selected_sync_event' ], 10, 1 );
 		add_action( 'add_attachment', [ $this, 'handle_attachment_upload' ] );
+		add_filter( 'wp_generate_attachment_metadata', [ $this, 'handle_attachment_metadata_generated' ], 20, 2 );
+		add_filter( 'wp_update_attachment_metadata', [ $this, 'handle_attachment_metadata_updated' ], 20, 2 );
 		add_action( 'delete_attachment', [ $this, 'handle_attachment_delete' ] );
 		add_action( 'wp_print_scripts', [ $this, 'capture_frontend_enqueued_scripts' ], 999 );
 		add_action( 'wp_print_styles', [ $this, 'capture_frontend_enqueued_styles' ], 999 );
@@ -377,7 +381,44 @@ class Media_Sync {
 			return;
 		}
 
+		if ( $this->should_wait_for_attachment_metadata_before_sync( $attachment_id ) ) {
+			return;
+		}
+
 		$this->queue_immediate_selected_sync( [ $attachment_id ], 'attachment_upload' );
+	}
+
+	public function handle_attachment_metadata_generated( array $metadata, int $attachment_id ): array {
+		return $this->handle_attachment_metadata_change( $metadata, $attachment_id );
+	}
+
+	public function handle_attachment_metadata_updated( array $metadata, int $attachment_id ): array {
+		return $this->handle_attachment_metadata_change( $metadata, $attachment_id );
+	}
+
+	private function handle_attachment_metadata_change( array $metadata, int $attachment_id ): array {
+		$attachment_id = (int) $attachment_id;
+		if ( $attachment_id <= 0 ) {
+			return $metadata;
+		}
+
+		$this->refresh_media_index( [ $attachment_id ] );
+		$item = $this->repository->find( $attachment_id );
+		if ( ! is_array( $item ) || empty( $item['syncable'] ) ) {
+			return $metadata;
+		}
+
+		$this->queue_debounced_attachment_metadata_sync( $attachment_id, $metadata );
+
+		return $metadata;
+	}
+
+	private function should_wait_for_attachment_metadata_before_sync( int $attachment_id ): bool {
+		if ( $attachment_id <= 0 || ! wp_attachment_is_image( $attachment_id ) ) {
+			return false;
+		}
+
+		return 'image/svg+xml' !== strtolower( (string) get_post_mime_type( $attachment_id ) );
 	}
 
 	public function handle_attachment_delete( $attachment_id ): void {
@@ -893,6 +934,7 @@ class Media_Sync {
 
 		$attachment_ids = isset( $payload['attachment_ids'] ) && is_array( $payload['attachment_ids'] ) ? $payload['attachment_ids'] : [];
 		$trigger        = isset( $payload['trigger'] ) && is_string( $payload['trigger'] ) ? $payload['trigger'] : 'manual_selection_sync';
+		$metadata_sync  = ! empty( $payload['metadata_sync'] );
 		$lock_owner     = 'immediate_' . $token;
 
 		if ( ! $this->acquire_sync_lock( $lock_owner, $trigger ) ) {
@@ -907,6 +949,9 @@ class Media_Sync {
 			$this->release_sync_lock( $lock_owner );
 			foreach ( $attachment_ids as $attachment_id ) {
 				$this->clear_attachment_sync_queued( (int) $attachment_id );
+				if ( $metadata_sync ) {
+					delete_transient( $this->attachment_metadata_sync_transient_key( (int) $attachment_id ) );
+				}
 			}
 		}
 	}
@@ -3414,6 +3459,45 @@ class Media_Sync {
 
 	private function attachment_queue_transient_key( int $attachment_id ): string {
 		return self::ATTACHMENT_QUEUE_TRANSIENT_PREFIX . $attachment_id;
+	}
+
+	private function attachment_metadata_sync_transient_key( int $attachment_id ): string {
+		return self::ATTACHMENT_METADATA_SYNC_TRANSIENT_PREFIX . $attachment_id;
+	}
+
+	private function queue_debounced_attachment_metadata_sync( int $attachment_id, array $metadata ): bool {
+		$attachment_id = (int) $attachment_id;
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		$token         = 'metadata_' . $attachment_id;
+		$payload_key   = $this->immediate_selected_sync_transient_key( $token );
+		$metadata_key  = $this->attachment_metadata_sync_transient_key( $attachment_id );
+		$metadata_hash = md5( wp_json_encode( $metadata ) ?: '' );
+
+		$next_scheduled = wp_next_scheduled( self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $token ] );
+		if ( false !== $next_scheduled && get_transient( $metadata_key ) === $metadata_hash ) {
+			return true;
+		}
+
+		if ( false !== $next_scheduled ) {
+			wp_unschedule_event( $next_scheduled, self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $token ] );
+		}
+		set_transient( $metadata_key, $metadata_hash, 15 * MINUTE_IN_SECONDS );
+		set_transient(
+			$payload_key,
+			[
+				'attachment_ids' => [ $attachment_id ],
+				'trigger'        => 'attachment_upload',
+				'metadata_sync'  => true,
+				'metadata_hash'  => $metadata_hash,
+			],
+			15 * MINUTE_IN_SECONDS
+		);
+		$this->mark_attachment_sync_queued( $attachment_id );
+
+		return (bool) wp_schedule_single_event( time() + self::ATTACHMENT_METADATA_SYNC_DELAY, self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $token ] );
 	}
 
 	private function is_attachment_sync_queued( int $attachment_id ): bool {

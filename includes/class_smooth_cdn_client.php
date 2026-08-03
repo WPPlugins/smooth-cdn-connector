@@ -17,7 +17,7 @@ class Smooth_CDN_Client {
 	private const BULK_UPLOAD_CHUNK_SIZE = 1;
 	private const VARIANT_UPLOAD_CHUNK_SIZE = 25;
 	private const MAX_SYNC_UPLOAD_SECONDS = 30;
-	private const BULK_DELETE_CHUNK_SIZE = 100;
+	private const BULK_DELETE_CHUNK_SIZE = 10;
 	private const STATUS_CACHE_TTL = 600;
 	private const STATUS_CACHE_TRANSIENT_PREFIX = 'smoothcc_status_payload_';
 	private const ARCHIVE_UPLOAD_EXTENSIONS = [
@@ -477,6 +477,30 @@ class Smooth_CDN_Client {
 			default:
 				return true;
 		}
+	}
+
+	private function normalize_plan_value( string $plan ): ?int {
+		$plan = trim( $plan );
+		if ( '' === $plan ) {
+			return null;
+		}
+
+		if ( is_numeric( $plan ) ) {
+			return (int) $plan;
+		}
+
+		switch ( strtolower( $plan ) ) {
+			case 'guest':
+				return -1;
+			case 'free':
+				return 0;
+			case 'starter':
+				return 1;
+			case 'pro':
+				return 2;
+		}
+
+		return null;
 	}
 
 	public function update_project_custom_subdomain( string $custom_subdomain ): array {
@@ -3034,6 +3058,15 @@ class Smooth_CDN_Client {
 		$user_plan = $this->extract_user_plan( $status_data );
 		if ( '' !== $user_plan && $user_plan !== trim( (string) $this->settings->get( 'user_plan', '' ) ) ) {
 			$updates['user_plan'] = $user_plan;
+		}
+		if ( '' !== $user_plan ) {
+			$normalized_plan = $this->normalize_plan_value( $user_plan );
+			if ( null !== $normalized_plan ) {
+				$connection_mode = -1 === $normalized_plan ? 'guest' : 'account';
+				if ( $connection_mode !== sanitize_key( (string) $this->settings->get( 'connection_mode', '' ) ) ) {
+					$updates['connection_mode'] = $connection_mode;
+				}
+			}
 		}
 
 		$user_id = $this->extract_user_id( $status_data );

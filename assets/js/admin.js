@@ -497,6 +497,136 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const upgradeGuestButton = document.querySelector('.smoothcc-upgrade-guest-account');
+  if (upgradeGuestButton) {
+    const upgradeStatus = document.querySelector('.smoothcc-upgrade-guest-status');
+    const upgradeLoading = document.querySelector('.smoothcc-upgrade-guest-loading');
+    const upgradeError = document.querySelector('.smoothcc-upgrade-guest-error');
+    let upgradePollTimer = null;
+    let upgradePolling = false;
+
+    function stopUpgradePolling() {
+      if (upgradePollTimer) {
+        window.clearTimeout(upgradePollTimer);
+        upgradePollTimer = null;
+      }
+      upgradePolling = false;
+    }
+
+    function setUpgradeError(message) {
+      if (!upgradeError) {
+        return;
+      }
+
+      upgradeError.hidden = !message;
+      upgradeError.textContent = message;
+    }
+
+    async function pollGuestUpgradeStatus() {
+      if (!upgradePolling) {
+        return;
+      }
+
+      const payload = await postAction({
+        action: 'smoothcc_refresh_account_status',
+        nonce,
+      });
+
+      if (payload && payload.success && payload.data && payload.data.upgraded) {
+        stopUpgradePolling();
+        setUpgradeError('');
+        window.location.reload();
+        return;
+      }
+
+      if (payload && !payload.success) {
+        const data = payload.data || {};
+        setUpgradeError(formatApiError(data, 'Could not refresh account information.'));
+      }
+
+      upgradePollTimer = window.setTimeout(() => {
+        void pollGuestUpgradeStatus();
+      }, 5000);
+    }
+
+    upgradeGuestButton.addEventListener('click', (event) => {
+      event.preventDefault();
+
+      const href = String(upgradeGuestButton.getAttribute('href') || '');
+      if (href) {
+        window.open(href, '_blank', 'noopener,noreferrer');
+      }
+
+      if (upgradeStatus) {
+        upgradeStatus.hidden = false;
+      }
+      if (upgradeLoading) {
+        upgradeLoading.hidden = false;
+      }
+      setUpgradeError('');
+
+      upgradePolling = true;
+      void pollGuestUpgradeStatus();
+    });
+  }
+
+  const activeSyncBanner = document.getElementById('smoothcc-active-sync-banner');
+  if (activeSyncBanner) {
+    const activeSyncTitle = document.getElementById('smoothcc-active-sync-title');
+    const activeSyncMessage = document.getElementById('smoothcc-active-sync-message');
+    const activeSyncProgressWrap = document.getElementById('smoothcc-active-sync-progress-wrap');
+    const activeSyncProgressBar = document.getElementById('smoothcc-active-sync-progress-bar');
+    const activeSyncDetails = document.getElementById('smoothcc-active-sync-details');
+    const activeSyncAction = document.getElementById('smoothcc-active-sync-action');
+
+    const refreshActiveSyncBanner = async () => {
+      const payload = await postAction({
+        action: 'smoothcc_active_sync_status',
+        nonce,
+      });
+
+      if (!payload || !payload.success) {
+        return;
+      }
+
+      const data = payload.data || {};
+      if (!data.active) {
+        activeSyncBanner.hidden = true;
+        return;
+      }
+
+      activeSyncBanner.hidden = false;
+
+      if (activeSyncTitle) {
+        activeSyncTitle.textContent = String(data.title || 'Background sync is running');
+      }
+      if (activeSyncMessage) {
+        activeSyncMessage.textContent = String(data.message || '');
+      }
+      if (activeSyncProgressWrap) {
+        activeSyncProgressWrap.hidden = !data.hasProgress;
+      }
+      if (activeSyncProgressBar) {
+        const progress = Math.max(0, Math.min(100, Number(data.progress || 0)));
+        activeSyncProgressBar.style.width = `${progress}%`;
+      }
+      if (activeSyncDetails) {
+        activeSyncDetails.textContent = String(data.details || '');
+      }
+      if (activeSyncAction) {
+        const progressUrl = String(data.progressUrl || '');
+        activeSyncAction.hidden = !progressUrl;
+        if (progressUrl) {
+          activeSyncAction.href = progressUrl;
+        }
+      }
+    };
+
+    window.setInterval(() => {
+      void refreshActiveSyncBanner();
+    }, Math.max(3000, pollInterval * 2));
+  }
+
   const syncRoot = document.getElementById('smoothcc-sync-progress-root');
   if (syncRoot) {
     const syncToken = String(syncRoot.getAttribute('data-sync-token') || '');
@@ -601,6 +731,9 @@ document.addEventListener('DOMContentLoaded', () => {
       renderMessages(errorsList, errors);
 
       if (data.complete) {
+        if (activeSyncBanner) {
+          activeSyncBanner.hidden = true;
+        }
         syncCompleted = true;
         window.removeEventListener('beforeunload', handleSyncBeforeUnload);
         if (data.redirectUrl) {
@@ -632,6 +765,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const errorsWrap = document.getElementById('smoothcc-purge-errors');
     const errorsList = document.getElementById('smoothcc-purge-error-list');
     let purgeCompleted = false;
+    let purgeRetryCount = 0;
 
     function handlePurgeBeforeUnload(event) {
       if (purgeCompleted) {
@@ -656,12 +790,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!payload || !payload.success) {
         const message = payload && payload.data && payload.data.message ? String(payload.data.message) : 'Could not process purge chunk.';
         if (purgeStatus) {
-          purgeStatus.textContent = message;
+          purgeStatus.textContent = purgeRetryCount < 3 ? `${message} Retrying...` : message;
           purgeStatus.style.color = '#d63638';
+        }
+        if (purgeRetryCount < 3) {
+          purgeRetryCount += 1;
+          window.setTimeout(() => {
+            void runPurgeChunk();
+          }, 5000);
         }
         return;
       }
 
+      purgeRetryCount = 0;
       const data = payload.data || {};
       const progress = Number(data.progress || 0);
       const processed = Number(data.processed || 0);
