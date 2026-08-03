@@ -237,6 +237,7 @@ class Smooth_CDN_Client {
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
+				'account_storage'    => $this->extract_account_storage( $status_data ),
 				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
 				'connected'          => true,
 			]
@@ -320,6 +321,7 @@ class Smooth_CDN_Client {
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
+				'account_storage'    => $this->extract_account_storage( $status_data ),
 				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
 				'connected'          => true,
 			]
@@ -2041,6 +2043,57 @@ class Smooth_CDN_Client {
 		return '';
 	}
 
+	private function extract_account_storage( array $status_data ): string {
+		$candidates = [
+			$status_data['accountStorage'] ?? '',
+			$status_data['account_storage'] ?? '',
+			$status_data['storage'] ?? '',
+			$status_data['storageLimit'] ?? '',
+			$status_data['storage_limit'] ?? '',
+			$status_data['maxStorage'] ?? '',
+			$status_data['max_storage'] ?? '',
+		];
+
+		if ( isset( $status_data['limits'] ) && is_array( $status_data['limits'] ) ) {
+			$candidates[] = $status_data['limits']['accountStorage'] ?? '';
+			$candidates[] = $status_data['limits']['account_storage'] ?? '';
+			$candidates[] = $status_data['limits']['storage'] ?? '';
+			$candidates[] = $status_data['limits']['storageLimit'] ?? '';
+			$candidates[] = $status_data['limits']['storage_limit'] ?? '';
+			$candidates[] = $status_data['limits']['maxStorage'] ?? '';
+			$candidates[] = $status_data['limits']['max_storage'] ?? '';
+		}
+
+		if ( isset( $status_data['usage'] ) && is_array( $status_data['usage'] ) ) {
+			$candidates[] = $status_data['usage']['accountStorage'] ?? '';
+			$candidates[] = $status_data['usage']['account_storage'] ?? '';
+			$candidates[] = $status_data['usage']['maxStorage'] ?? '';
+			$candidates[] = $status_data['usage']['max_storage'] ?? '';
+			$candidates[] = $status_data['usage']['storageLimit'] ?? '';
+			$candidates[] = $status_data['usage']['storage_limit'] ?? '';
+		}
+
+		if ( isset( $status_data['user'] ) && is_array( $status_data['user'] ) ) {
+			$candidates[] = $status_data['user']['accountStorage'] ?? '';
+			$candidates[] = $status_data['user']['account_storage'] ?? '';
+			$candidates[] = $status_data['user']['storageLimit'] ?? '';
+			$candidates[] = $status_data['user']['storage_limit'] ?? '';
+			$candidates[] = $status_data['user']['maxStorage'] ?? '';
+			$candidates[] = $status_data['user']['max_storage'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_scalar( $candidate ) ) {
+				$value = trim( (string) $candidate );
+				if ( '' !== $value ) {
+					return sanitize_text_field( $value );
+				}
+			}
+		}
+
+		return '';
+	}
+
 	private function extract_asset_id_from_upload_payload( array $data ): string {
 		$candidates = [
 			$data['id'] ?? '',
@@ -2802,24 +2855,33 @@ class Smooth_CDN_Client {
 		$candidates = [
 			$row['error'] ?? '',
 			$row['message'] ?? '',
+			$row['details'] ?? '',
+			$row['errors'] ?? '',
 		];
+
+		if ( isset( $row['data'] ) && is_array( $row['data'] ) ) {
+			$candidates[] = $row['data']['error'] ?? '';
+			$candidates[] = $row['data']['message'] ?? '';
+			$candidates[] = $row['data']['details'] ?? '';
+			$candidates[] = $row['data']['errors'] ?? '';
+		}
 
 		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
 			$candidates[] = $row['response']['error'] ?? '';
 			$candidates[] = $row['response']['message'] ?? '';
+			$candidates[] = $row['response']['details'] ?? '';
+			$candidates[] = $row['response']['errors'] ?? '';
 
 			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
 				$candidates[] = $row['response']['data']['error'] ?? '';
 				$candidates[] = $row['response']['data']['message'] ?? '';
+				$candidates[] = $row['response']['data']['details'] ?? '';
+				$candidates[] = $row['response']['data']['errors'] ?? '';
 			}
 		}
 
 		foreach ( $candidates as $candidate ) {
-			if ( ! is_scalar( $candidate ) ) {
-				continue;
-			}
-
-			$message = trim( sanitize_text_field( (string) $candidate ) );
+			$message = $this->stringify_error_message_candidate( $candidate );
 			if ( '' !== $message ) {
 				return $message;
 			}
@@ -2862,23 +2924,64 @@ class Smooth_CDN_Client {
 		$candidates = [
 			$payload['message'] ?? '',
 			$payload['error'] ?? '',
+			$payload['details'] ?? '',
+			$payload['errors'] ?? '',
 		];
 
 		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
 			$candidates[] = $payload['data']['message'] ?? '';
 			$candidates[] = $payload['data']['error'] ?? '';
+			$candidates[] = $payload['data']['details'] ?? '';
+			$candidates[] = $payload['data']['errors'] ?? '';
 		}
 
 		foreach ( $candidates as $candidate ) {
-			if ( is_scalar( $candidate ) ) {
-				$value = trim( (string) $candidate );
-				if ( '' !== $value ) {
-					return sanitize_text_field( $value );
-				}
+			$message = $this->stringify_error_message_candidate( $candidate );
+			if ( '' !== $message ) {
+				return $message;
 			}
 		}
 
 		return $fallback;
+	}
+
+	private function stringify_error_message_candidate( $candidate ): string {
+		if ( is_scalar( $candidate ) ) {
+			return trim( sanitize_text_field( (string) $candidate ) );
+		}
+
+		if ( ! is_array( $candidate ) ) {
+			return '';
+		}
+
+		$messages = [];
+		foreach ( $candidate as $value ) {
+			if ( is_scalar( $value ) ) {
+				$message = trim( sanitize_text_field( (string) $value ) );
+				if ( '' !== $message ) {
+					$messages[] = $message;
+				}
+				continue;
+			}
+
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
+
+			foreach ( [ 'message', 'error', 'details' ] as $key ) {
+				if ( ! isset( $value[ $key ] ) || ! is_scalar( $value[ $key ] ) ) {
+					continue;
+				}
+
+				$message = trim( sanitize_text_field( (string) $value[ $key ] ) );
+				if ( '' !== $message ) {
+					$messages[] = $message;
+					break;
+				}
+			}
+		}
+
+		return implode( ' | ', array_values( array_unique( $messages ) ) );
 	}
 
 	private function normalize_public_slug( $value ): string {
@@ -2936,6 +3039,11 @@ class Smooth_CDN_Client {
 		$user_id = $this->extract_user_id( $status_data );
 		if ( '' !== $user_id && $user_id !== trim( (string) $this->settings->get( 'user_id', '' ) ) ) {
 			$updates['user_id'] = $user_id;
+		}
+
+		$account_storage = $this->extract_account_storage( $status_data );
+		if ( '' !== $account_storage && $account_storage !== trim( (string) $this->settings->get( 'account_storage', '' ) ) ) {
+			$updates['account_storage'] = $account_storage;
 		}
 
 		$assets_per_project = $this->extract_assets_per_project( $status_data );

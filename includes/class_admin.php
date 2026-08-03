@@ -1145,12 +1145,12 @@ class Admin {
 	private function render_connection_summary_table( array $options ): void {
 		$is_connected       = $this->settings->is_connected();
 		$user_plan          = trim( (string) ( $options['user_plan'] ?? '' ) );
-		$assets_per_project = trim( (string) ( $options['assets_per_project'] ?? '' ) );
-		$uploaded_count     = $this->repository->count_uploaded_assets();
+		$account_storage    = trim( (string) ( $options['account_storage'] ?? '' ) );
 		$status_payload     = [];
 		$usage              = [];
 		$requests_display   = '-';
 		$bandwidth_display  = '-';
+		$storage_display    = '-';
 
 		if ( $is_connected ) {
 			$status_response = $this->client->get_cached_status_payload();
@@ -1168,27 +1168,19 @@ class Admin {
 			$user_plan = $status_user_plan;
 		}
 
-		$status_assets_per_project = $this->extract_assets_per_project_value( $status_payload );
-		if ( '' !== $status_assets_per_project ) {
-			$assets_per_project = $status_assets_per_project;
+		$status_account_storage = $this->extract_account_storage_value( $status_payload );
+		if ( '' !== $status_account_storage ) {
+			$account_storage = $status_account_storage;
 		}
 
-		$status_used_assets = $this->extract_used_assets_value(
-			$status_payload,
-			trim( (string) ( $options['project_id'] ?? '' ) )
-		);
-		if ( '' !== $status_used_assets ) {
-			$uploaded_count = (int) $status_used_assets;
+		$requests_display       = $this->format_usage_metric( $usage['requests'] ?? null, $usage['maxRequests'] ?? null, false );
+		$bandwidth_display      = $this->format_usage_metric( $usage['bandwidth'] ?? null, $usage['maxBandwidth'] ?? null, true );
+		$used_account_storage   = $this->extract_used_account_storage_value( $status_payload );
+		$storage_display        = $this->format_usage_metric( $used_account_storage, $account_storage, true );
+		if ( '-' === $storage_display && '' !== $account_storage ) {
+			$storage_display = is_numeric( $account_storage ) ? $this->format_bytes_short( (float) $account_storage ) : $account_storage;
 		}
-
-		$requests_display            = $this->format_usage_metric( $usage['requests'] ?? null, $usage['maxRequests'] ?? null, false );
-		$bandwidth_display           = $this->format_usage_metric( $usage['bandwidth'] ?? null, $usage['maxBandwidth'] ?? null, true );
-		$uploaded_count_display      = number_format_i18n( $uploaded_count );
-		$assets_per_project_display  = '' !== $assets_per_project && is_numeric( $assets_per_project )
-			? number_format_i18n( (int) $assets_per_project )
-			: ( '' !== $assets_per_project ? $assets_per_project : '-' );
-		$assets_usage_display        = $uploaded_count_display . ' / ' . $assets_per_project_display;
-		$plan_label                  = $this->map_user_plan_label( $user_plan );
+		$plan_label             = $this->map_user_plan_label( $user_plan );
 		?>
 		<table class="widefat striped">
 			<tbody>
@@ -1214,14 +1206,14 @@ class Admin {
 					<td><?php echo esc_html( $bandwidth_display ); ?></td>
 				</tr>
 				<tr>
-					<td><strong><?php esc_html_e( 'Max amount of assets', 'smooth-cdn-connector' ); ?></strong></td>
-					<td><?php echo esc_html( $assets_usage_display ); ?></td>
+					<td><strong><?php esc_html_e( 'Account storage', 'smooth-cdn-connector' ); ?></strong></td>
+					<td><?php echo esc_html( $storage_display ); ?></td>
 				</tr>
 			<?php endif; ?>
 			</tbody>
 		</table>
 		<p class="description" style="margin-top:12px;">
-			<?php esc_html_e( 'Quota for requests, bandwidth, and asset size depends on your selected Smooth Bundle plan.', 'smooth-cdn-connector' ); ?>
+			<?php esc_html_e( 'Quota for requests, bandwidth, and account storage depends on your selected Smooth Bundle plan.', 'smooth-cdn-connector' ); ?>
 			<a href="https://smoothbundle.com/cdn-connector#plan-comparison" target="_blank" rel="noopener noreferrer">
 				<?php esc_html_e( 'More info and plan details', 'smooth-cdn-connector' ); ?>
 			</a>
@@ -1639,6 +1631,112 @@ class Admin {
 
 			$value = trim( (string) $candidate );
 			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_account_storage_value( array $payload ): string {
+		$candidates = [
+			$payload['accountStorage'] ?? '',
+			$payload['account_storage'] ?? '',
+			$payload['storage'] ?? '',
+			$payload['storageLimit'] ?? '',
+			$payload['storage_limit'] ?? '',
+			$payload['maxStorage'] ?? '',
+			$payload['max_storage'] ?? '',
+		];
+
+		if ( isset( $payload['usage'] ) && is_array( $payload['usage'] ) ) {
+			$candidates[] = $payload['usage']['accountStorage'] ?? '';
+			$candidates[] = $payload['usage']['account_storage'] ?? '';
+			$candidates[] = $payload['usage']['maxStorage'] ?? '';
+			$candidates[] = $payload['usage']['max_storage'] ?? '';
+			$candidates[] = $payload['usage']['storageLimit'] ?? '';
+			$candidates[] = $payload['usage']['storage_limit'] ?? '';
+		}
+
+		if ( isset( $payload['limits'] ) && is_array( $payload['limits'] ) ) {
+			$candidates[] = $payload['limits']['accountStorage'] ?? '';
+			$candidates[] = $payload['limits']['account_storage'] ?? '';
+			$candidates[] = $payload['limits']['storage'] ?? '';
+			$candidates[] = $payload['limits']['storageLimit'] ?? '';
+			$candidates[] = $payload['limits']['storage_limit'] ?? '';
+			$candidates[] = $payload['limits']['maxStorage'] ?? '';
+			$candidates[] = $payload['limits']['max_storage'] ?? '';
+		}
+
+		if ( isset( $payload['user'] ) && is_array( $payload['user'] ) ) {
+			$candidates[] = $payload['user']['accountStorage'] ?? '';
+			$candidates[] = $payload['user']['account_storage'] ?? '';
+			$candidates[] = $payload['user']['storageLimit'] ?? '';
+			$candidates[] = $payload['user']['storage_limit'] ?? '';
+			$candidates[] = $payload['user']['maxStorage'] ?? '';
+			$candidates[] = $payload['user']['max_storage'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$value = trim( (string) $candidate );
+			if ( '' !== $value && is_numeric( $value ) ) {
+				return $value;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_used_account_storage_value( array $payload ): string {
+		$candidates = [
+			$payload['usedStorage'] ?? '',
+			$payload['used_storage'] ?? '',
+			$payload['storageUsed'] ?? '',
+			$payload['storage_used'] ?? '',
+			$payload['accountStorageUsed'] ?? '',
+			$payload['account_storage_used'] ?? '',
+			$payload['currentStorage'] ?? '',
+			$payload['current_storage'] ?? '',
+		];
+
+		if ( isset( $payload['usage'] ) && is_array( $payload['usage'] ) ) {
+			$candidates[] = $payload['usage']['storage'] ?? '';
+			$candidates[] = $payload['usage']['usedStorage'] ?? '';
+			$candidates[] = $payload['usage']['used_storage'] ?? '';
+			$candidates[] = $payload['usage']['storageUsed'] ?? '';
+			$candidates[] = $payload['usage']['storage_used'] ?? '';
+			$candidates[] = $payload['usage']['accountStorageUsed'] ?? '';
+			$candidates[] = $payload['usage']['account_storage_used'] ?? '';
+			$candidates[] = $payload['usage']['currentStorage'] ?? '';
+			$candidates[] = $payload['usage']['current_storage'] ?? '';
+		}
+
+		if ( isset( $payload['storage'] ) && is_array( $payload['storage'] ) ) {
+			$candidates[] = $payload['storage']['used'] ?? '';
+			$candidates[] = $payload['storage']['current'] ?? '';
+			$candidates[] = $payload['storage']['value'] ?? '';
+		}
+
+		if ( isset( $payload['user'] ) && is_array( $payload['user'] ) ) {
+			$candidates[] = $payload['user']['usedStorage'] ?? '';
+			$candidates[] = $payload['user']['used_storage'] ?? '';
+			$candidates[] = $payload['user']['storageUsed'] ?? '';
+			$candidates[] = $payload['user']['storage_used'] ?? '';
+			$candidates[] = $payload['user']['accountStorageUsed'] ?? '';
+			$candidates[] = $payload['user']['account_storage_used'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$value = trim( (string) $candidate );
+			if ( '' !== $value && is_numeric( $value ) ) {
 				return $value;
 			}
 		}
