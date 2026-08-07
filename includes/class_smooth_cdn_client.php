@@ -14,9 +14,11 @@ class Smooth_CDN_Client {
 	private const CDN_UPLOAD_URL = 'https://api.smoothbundle.com/upload/bulk';
 	private const CDN_UPLOAD_HOST = 'api.smoothbundle.com';
 	private const PUBLIC_CDN_HOST = 'cdn.smoothbundle.com';
-	private const BULK_UPLOAD_CHUNK_SIZE = 1;
-	private const VARIANT_UPLOAD_CHUNK_SIZE = 25;
-	private const MAX_SYNC_UPLOAD_SECONDS = 30;
+	private const BULK_UPLOAD_CHUNK_SIZE = 3;
+	private const BULK_UPLOAD_CHUNK_BYTES = 5000000;
+	private const VARIANT_UPLOAD_CHUNK_SIZE = 10;
+	private const VARIANT_UPLOAD_CHUNK_BYTES = 2500000;
+	private const MAX_SYNC_UPLOAD_SECONDS = 45;
 	private const BULK_DELETE_CHUNK_SIZE = 10;
 	private const STATUS_CACHE_TTL = 600;
 	private const STATUS_CACHE_TRANSIENT_PREFIX = 'smoothcc_status_payload_';
@@ -190,8 +192,9 @@ class Smooth_CDN_Client {
 			$status_data = $status_data['data'];
 		}
 
+		$requested_project_name = $this->build_project_name_from_domain();
 		$project_request = [
-			'name'          => $this->build_project_name_from_domain(),
+			'name'          => $requested_project_name,
 			'type'          => 'cdn_connector',
 			'blockBots'     => false,
 			'blockHeadless' => false,
@@ -226,17 +229,23 @@ class Smooth_CDN_Client {
 				'message' => __( 'Project created but project identifier is missing in Smooth Bundle response.', 'smooth-cdn-connector' ),
 			];
 		}
+		$project_name = $this->extract_project_name_from_payload( $project_data, $status_data );
+		if ( '' === $project_name ) {
+			$project_name = $requested_project_name;
+		}
 
 		$this->settings->update(
 			[
 				'connection_mode'    => in_array( $mode, [ 'account', 'guest' ], true ) ? $mode : 'account',
 				'access_token'       => $api_key,
 				'project_id'         => $project_id,
+				'project_name'       => $project_name,
 				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
 				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
+				'user_email'         => $this->extract_user_email( $status_data ),
 				'account_storage'    => $this->extract_account_storage( $status_data ),
 				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
 				'connected'          => true,
@@ -316,11 +325,13 @@ class Smooth_CDN_Client {
 				'connection_mode'    => in_array( $mode, [ 'account', 'guest' ], true ) ? $mode : 'account',
 				'access_token'       => $api_key,
 				'project_id'         => $project_id,
+				'project_name'       => $this->extract_project_name_from_payload( $project_data, $status_data ),
 				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
 				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
+				'user_email'         => $this->extract_user_email( $status_data ),
 				'account_storage'    => $this->extract_account_storage( $status_data ),
 				'assets_per_project' => $this->extract_assets_per_project( $status_data ),
 				'connected'          => true,
@@ -420,6 +431,81 @@ class Smooth_CDN_Client {
 
 	public function clear_cached_status_payload(): void {
 		delete_transient( $this->status_cache_transient_key() );
+	}
+
+	public function refresh_project_metadata(): array {
+		if ( ! $this->settings->is_connected() ) {
+			return [
+				'success' => false,
+				'message' => __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$project_id = trim( (string) $this->settings->get( 'project_id', '' ) );
+		if ( '' === $project_id ) {
+			return [
+				'success' => false,
+				'message' => __( 'Project ID is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$api_key = $this->settings->get_access_token();
+		if ( '' === $api_key ) {
+			return [
+				'success' => false,
+				'message' => __( 'API key is missing.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$response = $this->request_json(
+			'GET',
+			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
+			[],
+			[
+				'Authorization' => 'Bearer ' . $api_key,
+			]
+		);
+
+		if ( empty( $response['success'] ) ) {
+			return [
+				'success' => false,
+				'message' => (string) ( $response['message'] ?? __( 'Could not fetch Smooth Bundle project.', 'smooth-cdn-connector' ) ),
+				'code'    => isset( $response['code'] ) ? (int) $response['code'] : 0,
+				'details' => (string) ( $response['details'] ?? '' ),
+				'data'    => isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [],
+			];
+		}
+
+		$project_data = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
+			$project_data = $project_data['data'];
+		}
+
+		$updates      = [];
+		$project_name = $this->extract_project_name_from_payload( $project_data, [] );
+		if ( '' !== $project_name ) {
+			$updates['project_name'] = $project_name;
+		}
+
+		$project_slug = $this->extract_project_slug_from_payload( $project_data, [] );
+		if ( '' !== $project_slug ) {
+			$updates['project_slug'] = $project_slug;
+		}
+
+		$custom_subdomain = $this->extract_custom_subdomain( $project_data, [] );
+		if ( '' !== $custom_subdomain || '' !== trim( (string) $this->settings->get( 'custom_subdomain', '' ) ) ) {
+			$updates['custom_subdomain'] = $custom_subdomain;
+		}
+
+		if ( ! empty( $updates ) ) {
+			$this->settings->update( $updates );
+		}
+
+		return [
+			'success' => true,
+			'data'    => $project_data,
+			'updates' => $updates,
+		];
 	}
 
 	public function get_supported_upload_extensions(): array {
@@ -1332,7 +1418,7 @@ class Smooth_CDN_Client {
 			$path_protected = ! empty( $group['protected'] );
 			$path_assets    = isset( $group['assets'] ) && is_array( $group['assets'] ) ? $group['assets'] : [];
 			$families       = $this->group_media_upload_assets_by_root( $path_assets );
-			$chunks         = array_chunk( array_values( $families ), self::BULK_UPLOAD_CHUNK_SIZE );
+			$chunks         = $this->chunk_media_upload_families_by_original_size( array_values( $families ), self::BULK_UPLOAD_CHUNK_SIZE, self::BULK_UPLOAD_CHUNK_BYTES );
 
 			foreach ( $chunks as $chunk_families ) {
 				$original_assets = [];
@@ -1410,7 +1496,7 @@ class Smooth_CDN_Client {
 					continue;
 				}
 
-				foreach ( array_chunk( $variants_to_upload, self::VARIANT_UPLOAD_CHUNK_SIZE ) as $variant_upload_chunk ) {
+				foreach ( $this->chunk_upload_assets_by_size( $variants_to_upload, self::VARIANT_UPLOAD_CHUNK_SIZE, self::VARIANT_UPLOAD_CHUNK_BYTES ) as $variant_upload_chunk ) {
 					if ( $this->upload_time_budget_exceeded( $started_at ) ) {
 						$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
 						continue;
@@ -1513,7 +1599,7 @@ class Smooth_CDN_Client {
 			$path_protected = ! empty( $group['protected'] );
 			$path_assets    = isset( $group['assets'] ) && is_array( $group['assets'] ) ? $group['assets'] : [];
 
-			foreach ( array_chunk( $path_assets, self::VARIANT_UPLOAD_CHUNK_SIZE ) as $variant_upload_chunk ) {
+			foreach ( $this->chunk_upload_assets_by_size( $path_assets, self::VARIANT_UPLOAD_CHUNK_SIZE, self::VARIANT_UPLOAD_CHUNK_BYTES ) as $variant_upload_chunk ) {
 				if ( $this->upload_time_budget_exceeded( $started_at ) ) {
 					$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
 					continue;
@@ -1705,7 +1791,7 @@ class Smooth_CDN_Client {
 			$url,
 			[
 				'method'  => strtoupper( $method ),
-				'timeout' => 20,
+				'timeout' => 30,
 				'headers' => (array) ( $payload['headers'] ?? [] ),
 				'body'    => (string) ( $payload['body'] ?? '' ),
 			]
@@ -1922,6 +2008,47 @@ class Smooth_CDN_Client {
 		return '';
 	}
 
+	private function extract_project_name_from_payload( array $project_data, array $status_data = [] ): string {
+		$candidates = [
+			$project_data['name'] ?? '',
+			$project_data['project_name'] ?? '',
+			$project_data['projectName'] ?? '',
+			$status_data['project_name'] ?? '',
+			$status_data['projectName'] ?? '',
+		];
+
+		if ( isset( $project_data['project'] ) && is_array( $project_data['project'] ) ) {
+			$candidates[] = $project_data['project']['name'] ?? '';
+			$candidates[] = $project_data['project']['project_name'] ?? '';
+			$candidates[] = $project_data['project']['projectName'] ?? '';
+		}
+
+		if ( isset( $status_data['project'] ) && is_array( $status_data['project'] ) ) {
+			$candidates[] = $status_data['project']['name'] ?? '';
+			$candidates[] = $status_data['project']['project_name'] ?? '';
+			$candidates[] = $status_data['project']['projectName'] ?? '';
+		}
+
+		if ( isset( $status_data['currentProject'] ) && is_array( $status_data['currentProject'] ) ) {
+			$candidates[] = $status_data['currentProject']['name'] ?? '';
+			$candidates[] = $status_data['currentProject']['project_name'] ?? '';
+			$candidates[] = $status_data['currentProject']['projectName'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$name = trim( sanitize_text_field( (string) $candidate ) );
+			if ( '' !== $name ) {
+				return $name;
+			}
+		}
+
+		return '';
+	}
+
 	private function extract_public_user_slug_from_status( array $status_data ): string {
 		$candidates = [
 			$status_data['user_slug'] ?? '',
@@ -2038,6 +2165,33 @@ class Smooth_CDN_Client {
 				if ( '' !== $value ) {
 					return sanitize_text_field( $value );
 				}
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_user_email( array $status_data ): string {
+		$candidates = [
+			$status_data['email'] ?? '',
+			$status_data['user_email'] ?? '',
+			$status_data['userEmail'] ?? '',
+		];
+
+		if ( isset( $status_data['user'] ) && is_array( $status_data['user'] ) ) {
+			$candidates[] = $status_data['user']['email'] ?? '';
+			$candidates[] = $status_data['user']['user_email'] ?? '';
+			$candidates[] = $status_data['user']['userEmail'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$email = sanitize_email( trim( (string) $candidate ) );
+			if ( '' !== $email ) {
+				return $email;
 			}
 		}
 
@@ -2299,6 +2453,83 @@ class Smooth_CDN_Client {
 		return $families;
 	}
 
+	private function chunk_media_upload_families_by_original_size( array $families, int $max_items, int $max_bytes ): array {
+		$chunks        = [];
+		$current_chunk = [];
+		$current_bytes = 0;
+		$max_items     = max( 1, $max_items );
+		$max_bytes     = max( 1, $max_bytes );
+
+		foreach ( $families as $family ) {
+			if ( ! is_array( $family ) ) {
+				continue;
+			}
+
+			$original  = isset( $family['original'] ) && is_array( $family['original'] ) ? $family['original'] : [];
+			$file_path = isset( $original['file_path'] ) ? trim( (string) $original['file_path'] ) : '';
+			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : 0;
+
+			if (
+				! empty( $current_chunk )
+				&& (
+					count( $current_chunk ) >= $max_items
+					|| ( $current_bytes + $file_size ) > $max_bytes
+				)
+			) {
+				$chunks[]      = $current_chunk;
+				$current_chunk = [];
+				$current_bytes = 0;
+			}
+
+			$current_chunk[] = $family;
+			$current_bytes += max( 0, $file_size );
+		}
+
+		if ( ! empty( $current_chunk ) ) {
+			$chunks[] = $current_chunk;
+		}
+
+		return $chunks;
+	}
+
+	private function chunk_upload_assets_by_size( array $assets, int $max_items, int $max_bytes ): array {
+		$chunks        = [];
+		$current_chunk = [];
+		$current_bytes = 0;
+		$max_items     = max( 1, $max_items );
+		$max_bytes     = max( 1, $max_bytes );
+
+		foreach ( $assets as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$file_path = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
+			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : 0;
+
+			if (
+				! empty( $current_chunk )
+				&& (
+					count( $current_chunk ) >= $max_items
+					|| ( $current_bytes + $file_size ) > $max_bytes
+				)
+			) {
+				$chunks[]      = $current_chunk;
+				$current_chunk = [];
+				$current_bytes = 0;
+			}
+
+			$current_chunk[] = $asset;
+			$current_bytes += max( 0, $file_size );
+		}
+
+		if ( ! empty( $current_chunk ) ) {
+			$chunks[] = $current_chunk;
+		}
+
+		return $chunks;
+	}
+
 	private function upload_media_assets_request_chunk( string $project_id, string $path, bool $protected, array $assets, array $headers ): array {
 		$prepared_chunk = $this->prepare_media_upload_chunk( $assets );
 		if ( empty( $prepared_chunk['assets'] ) ) {
@@ -2383,6 +2614,7 @@ class Smooth_CDN_Client {
 			$results[ $asset_key ] = [
 				'success' => false,
 				'message' => __( 'Upload stopped before the WordPress request timed out. Run sync again to continue with the remaining variants.', 'smooth-cdn-connector' ),
+				'details' => __( 'The current WordPress request reached the connector upload time budget.', 'smooth-cdn-connector' ),
 			];
 		}
 
@@ -3045,6 +3277,11 @@ class Smooth_CDN_Client {
 			$updates['project_slug'] = $project_slug;
 		}
 
+		$project_name = $this->extract_project_name_from_payload( [], $status_data );
+		if ( '' !== $project_name && $project_name !== trim( (string) $this->settings->get( 'project_name', '' ) ) ) {
+			$updates['project_name'] = $project_name;
+		}
+
 		$user_slug = $this->extract_public_user_slug_from_status( $status_data );
 		if ( '' !== $user_slug && $user_slug !== trim( (string) $this->settings->get( 'user_slug', '' ) ) ) {
 			$updates['user_slug'] = $user_slug;
@@ -3072,6 +3309,11 @@ class Smooth_CDN_Client {
 		$user_id = $this->extract_user_id( $status_data );
 		if ( '' !== $user_id && $user_id !== trim( (string) $this->settings->get( 'user_id', '' ) ) ) {
 			$updates['user_id'] = $user_id;
+		}
+
+		$user_email = $this->extract_user_email( $status_data );
+		if ( '' !== $user_email && $user_email !== trim( (string) $this->settings->get( 'user_email', '' ) ) ) {
+			$updates['user_email'] = $user_email;
 		}
 
 		$account_storage = $this->extract_account_storage( $status_data );

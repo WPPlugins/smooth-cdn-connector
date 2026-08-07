@@ -154,7 +154,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return {
         success: false,
         data: {
-          message: error && error.message ? String(error.message) : 'Request failed before WordPress returned a response.',
+          message: 'Request failed before WordPress returned a response.',
+          details: error && error.message ? String(error.message) : '',
         },
       };
     } finally {
@@ -643,6 +644,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const errorsWrap = document.getElementById('smoothcc-sync-errors');
     const errorsList = document.getElementById('smoothcc-sync-error-list');
     let syncCompleted = false;
+    let syncRetryCount = 0;
+    const maxSyncRetries = 3;
+    const syncChunkDelay = Math.max(100, Math.min(250, pollInterval));
 
     function handleSyncBeforeUnload(event) {
       if (syncCompleted) {
@@ -682,6 +686,18 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!payload || !payload.success) {
         const message = payload && payload.data && payload.data.message ? String(payload.data.message) : 'Could not process sync chunk.';
         const details = payload && payload.data && payload.data.details ? String(payload.data.details) : '';
+        if (syncRetryCount < maxSyncRetries) {
+          syncRetryCount += 1;
+          if (syncStatus) {
+            syncStatus.textContent = `${message} Retrying ${syncRetryCount}/${maxSyncRetries}...`;
+            syncStatus.style.color = '#d63638';
+          }
+          window.setTimeout(() => {
+            void runSyncChunk();
+          }, 3000);
+          return;
+        }
+
         if (syncStatus) {
           syncStatus.textContent = message;
           syncStatus.style.color = '#d63638';
@@ -694,6 +710,8 @@ document.addEventListener('DOMContentLoaded', () => {
         window.removeEventListener('beforeunload', handleSyncBeforeUnload);
         return;
       }
+
+      syncRetryCount = 0;
 
       const data = payload.data || {};
       const progress = Number(data.progress || 0);
@@ -746,7 +764,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       window.setTimeout(() => {
         void runSyncChunk();
-      }, pollInterval);
+      }, syncChunkDelay);
     };
 
     void runSyncChunk();

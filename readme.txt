@@ -2,9 +2,9 @@
 Contributors: smoothcdn
 Tags: cdn, media, assets, performance
 Requires at least: 6.0
-Tested up to: 7.0
+Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -58,6 +58,10 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.4.2 =
+* Improved admin card layout consistency.
+* Improved media upload chunking and sync retry handling.
 
 = 1.4.1 =
 * Improved account storage limit messaging and guest upgrade flow.
@@ -123,6 +127,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.4.2 =
+Improves admin layout consistency and upload stability.
 
 = 1.4.1 =
 Improves account storage messaging, guest upgrade flow, and background sync feedback.

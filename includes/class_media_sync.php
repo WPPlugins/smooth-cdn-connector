@@ -57,7 +57,7 @@ class Media_Sync {
 	}
 
 	public function maybe_schedule_auto_sync(): void {
-		if ( ! $this->settings->is_connected() ) {
+		if ( ! $this->settings->is_connected() || ! $this->settings->get_bool( 'auto_sync_enabled', true ) ) {
 			$this->clear_legacy_scheduled_sync();
 			return;
 		}

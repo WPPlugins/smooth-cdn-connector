@@ -12,7 +12,8 @@ class Admin {
 	private const UNSYNC_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_unsync_progress_';
 	private const PURGE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_purge_progress_';
 	private const RESTORE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_restore_progress_';
-	private const SYNC_PROGRESS_CHUNK_SIZE = 1;
+	private const SYNC_PROGRESS_CHUNK_SIZE = 3;
+	private const SYNC_PROGRESS_CHUNK_BYTES = 5000000;
 	private const UNSYNC_PROGRESS_CHUNK_SIZE = 100;
 	private const PURGE_PROGRESS_CHUNK_SIZE = 5;
 	private const RESTORE_PROGRESS_CHUNK_SIZE = 100;
@@ -321,18 +322,7 @@ class Admin {
 				</div>
 			<?php endif; ?>
 
-			<div class="card" style="max-width: unset;">
-				<div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px;">
-					<h2 style="margin:0;"><?php esc_html_e( 'Connection Overview', 'smooth-cdn-connector' ); ?></h2>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
-						<?php wp_nonce_field( 'smoothcc_refresh_account_status_action', 'smoothcc_nonce' ); ?>
-						<input type="hidden" name="action" value="smoothcc_refresh_account_status">
-						<input type="hidden" name="return_page" value="smooth-cdn-connector">
-						<?php submit_button( __( 'Refresh', 'smooth-cdn-connector' ), 'secondary small', '', false ); ?>
-					</form>
-				</div>
-				<?php $this->render_connection_summary_table( $options ); ?>
-			</div>
+			<?php $this->render_connection_overview_card( $options, 'smooth-cdn-connector' ); ?>
 
 			<div style="display:flex; flex-wrap:wrap; gap:16px;">
 				<div class="card" style="width: calc((100% / 4) - 12px); min-width: 240px; box-sizing: border-box;">
@@ -500,53 +490,59 @@ class Admin {
 				</div>
 			<?php endif; ?>
 
-			<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-top:16px;">
-				<h2 style="margin:0;"><?php esc_html_e( 'Media items', 'smooth-cdn-connector' ); ?></h2>
-				<form method="get" style="margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+			<div class="card" style="max-width:unset;">
+				<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
+					<h2 style="margin:0;"><?php esc_html_e( 'Media items', 'smooth-cdn-connector' ); ?></h2>
+					<form method="get" style="margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+						<input type="hidden" name="page" value="smooth-cdn-connector--assets">
+						<label for="smoothcc-media-status-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by sync status', 'smooth-cdn-connector' ); ?></label>
+						<select id="smoothcc-media-status-filter" name="status_filter_media">
+							<?php foreach ( $media_list_table->get_status_filter_options() as $status_value => $status_label ) : ?>
+								<option value="<?php echo esc_attr( $status_value ); ?>" <?php selected( $media_list_table->get_current_status_filter(), $status_value ); ?>><?php echo esc_html( $status_label ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<label for="smoothcc-media-mime-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by MIME type', 'smooth-cdn-connector' ); ?></label>
+						<select id="smoothcc-media-mime-filter" name="mime_filter_media">
+							<?php foreach ( $media_list_table->get_mime_filter_options() as $mime_value => $mime_label ) : ?>
+								<option value="<?php echo esc_attr( $mime_value ); ?>" <?php selected( $media_list_table->get_current_mime_filter(), $mime_value ); ?>><?php echo esc_html( $mime_label ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<?php $media_list_table->search_box( __( 'Search media items', 'smooth-cdn-connector' ), $media_list_table->get_search_box_id() ); ?>
+					</form>
+				</div>
+				<?php $this->render_asset_scope_actions( $media_list_table, 'smooth-cdn-connector--assets' ); ?>
+
+				<form method="post">
 					<input type="hidden" name="page" value="smooth-cdn-connector--assets">
-					<label for="smoothcc-media-status-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by sync status', 'smooth-cdn-connector' ); ?></label>
-					<select id="smoothcc-media-status-filter" name="status_filter_media">
-						<?php foreach ( $media_list_table->get_status_filter_options() as $status_value => $status_label ) : ?>
-							<option value="<?php echo esc_attr( $status_value ); ?>" <?php selected( $media_list_table->get_current_status_filter(), $status_value ); ?>><?php echo esc_html( $status_label ); ?></option>
-						<?php endforeach; ?>
-					</select>
-					<label for="smoothcc-media-mime-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by MIME type', 'smooth-cdn-connector' ); ?></label>
-					<select id="smoothcc-media-mime-filter" name="mime_filter_media">
-						<?php foreach ( $media_list_table->get_mime_filter_options() as $mime_value => $mime_label ) : ?>
-							<option value="<?php echo esc_attr( $mime_value ); ?>" <?php selected( $media_list_table->get_current_mime_filter(), $mime_value ); ?>><?php echo esc_html( $mime_label ); ?></option>
-						<?php endforeach; ?>
-					</select>
-					<?php $media_list_table->search_box( __( 'Search media items', 'smooth-cdn-connector' ), $media_list_table->get_search_box_id() ); ?>
+					<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
+					<?php $media_list_table->display(); ?>
 				</form>
 			</div>
-			<?php $this->render_asset_scope_actions( $media_list_table, 'smooth-cdn-connector--assets' ); ?>
 
-			<form method="post">
-				<input type="hidden" name="page" value="smooth-cdn-connector--assets">
-				<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
-				<?php $media_list_table->display(); ?>
-			</form>
-
-			<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-top:24px;">
-				<h2 style="margin:0;"><?php esc_html_e( 'Codebase assets', 'smooth-cdn-connector' ); ?></h2>
-				<form method="get" style="margin:0;">
+			<div class="card" style="max-width:unset;">
+				<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
+					<h2 style="margin:0;"><?php esc_html_e( 'Codebase assets', 'smooth-cdn-connector' ); ?></h2>
+					<form method="get" style="margin:0;">
+						<input type="hidden" name="page" value="smooth-cdn-connector--assets">
+						<?php $codebase_entries_table->search_box( __( 'Search codebase entries', 'smooth-cdn-connector' ), $codebase_entries_table->get_search_box_id() ); ?>
+					</form>
+				</div>
+				<form method="post">
 					<input type="hidden" name="page" value="smooth-cdn-connector--assets">
-					<?php $codebase_entries_table->search_box( __( 'Search codebase entries', 'smooth-cdn-connector' ), $codebase_entries_table->get_search_box_id() ); ?>
+					<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
+					<?php $codebase_entries_table->display(); ?>
 				</form>
 			</div>
-			<form method="post">
-				<input type="hidden" name="page" value="smooth-cdn-connector--assets">
-				<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
-				<?php $codebase_entries_table->display(); ?>
-			</form>
 
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:16px;">
-				<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
-				<input type="hidden" name="action" value="smoothcc_sync_media">
-				<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
-				<input type="hidden" name="async_sync" value="1">
-				<?php submit_button( __( 'Trigger assets sync', 'smooth-cdn-connector' ), 'primary', '', false ); ?>
-			</form>
+			<div class="card" style="max-width:unset;">
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+					<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
+					<input type="hidden" name="action" value="smoothcc_sync_media">
+					<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
+					<input type="hidden" name="async_sync" value="1">
+					<?php submit_button( __( 'Trigger assets sync', 'smooth-cdn-connector' ), 'primary', '', false ); ?>
+				</form>
+			</div>
 		</div>
 		<?php
 	}
@@ -584,13 +580,14 @@ class Admin {
 			<?php $this->render_active_sync_banner(); ?>
 			<h1><?php esc_html_e( 'Settings', 'smooth-cdn-connector' ); ?></h1>
 
-			<h2><?php esc_html_e( 'Connection', 'smooth-cdn-connector' ); ?></h2>
-			<?php $this->render_connection_summary_table( $options ); ?>
+			<?php $this->render_connection_overview_card( $options, 'smooth-cdn-connector--settings' ); ?>
 
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-				<?php wp_nonce_field( 'smoothcc_save_settings_action', 'smoothcc_nonce' ); ?>
-				<input type="hidden" name="action" value="smoothcc_save_settings">
-				<input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
+			<div class="card" style="max-width:unset;">
+				<h2 style="margin-top:0;"><?php esc_html_e( 'Settings', 'smooth-cdn-connector' ); ?></h2>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<?php wp_nonce_field( 'smoothcc_save_settings_action', 'smoothcc_nonce' ); ?>
+					<input type="hidden" name="action" value="smoothcc_save_settings">
+					<input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
 
 				<table class="form-table" role="presentation">
 					<tbody>
@@ -685,24 +682,27 @@ class Admin {
 				</table>
 
 				<?php submit_button( __( 'Save settings', 'smooth-cdn-connector' ) ); ?>
-			</form>
+				</form>
+			</div>
 
-            <?php if ( $is_connected ) : ?>
-			    <h2><?php esc_html_e( 'Maintenance', 'smooth-cdn-connector' ); ?></h2>
-                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:12px;">
-                    <?php wp_nonce_field( 'smoothcc_logout_action', 'smoothcc_nonce' ); ?>
-                    <input type="hidden" name="action" value="smoothcc_logout">
-                    <input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
-                    <?php submit_button( __( 'Log out from Smooth Bundle', 'smooth-cdn-connector' ), 'secondary', '', false ); ?>
-                </form>
-                <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This will remove synced assets from Smooth Bundle and disable all local assets. Your connection and project will stay connected. Continue?', 'smooth-cdn-connector' ) ); ?>');">
-                    <?php wp_nonce_field( 'smoothcc_purge_data_action', 'smoothcc_nonce' ); ?>
-                    <input type="hidden" name="action" value="smoothcc_purge_data">
-                    <input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
-                    <input type="hidden" name="async_purge" value="1">
-                    <?php submit_button( __( 'Purge connector data', 'smooth-cdn-connector' ), 'delete', '', false ); ?>
-                </form>
-            <?php endif; ?>
+			<?php if ( $is_connected ) : ?>
+				<div class="card" style="max-width:unset;">
+					<h2 style="margin-top:0;"><?php esc_html_e( 'Maintenance', 'smooth-cdn-connector' ); ?></h2>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:12px;">
+						<?php wp_nonce_field( 'smoothcc_logout_action', 'smoothcc_nonce' ); ?>
+						<input type="hidden" name="action" value="smoothcc_logout">
+						<input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
+						<?php submit_button( __( 'Log out from Smooth Bundle', 'smooth-cdn-connector' ), 'secondary', '', false ); ?>
+					</form>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'This will remove synced assets from Smooth Bundle and disable all local assets. Your connection and project will stay connected. Continue?', 'smooth-cdn-connector' ) ); ?>');">
+						<?php wp_nonce_field( 'smoothcc_purge_data_action', 'smoothcc_nonce' ); ?>
+						<input type="hidden" name="action" value="smoothcc_purge_data">
+						<input type="hidden" name="return_page" value="smooth-cdn-connector--settings">
+						<input type="hidden" name="async_purge" value="1">
+						<?php submit_button( __( 'Purge connector data', 'smooth-cdn-connector' ), 'delete', '', false ); ?>
+					</form>
+				</div>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
@@ -740,6 +740,7 @@ class Admin {
 			<?php $this->render_active_sync_banner(); ?>
 			<h1><?php esc_html_e( 'Unused assets', 'smooth-cdn-connector' ); ?></h1>
 
+			<div class="card" style="max-width:unset;">
 			<?php if ( empty( $usage_response['success'] ) ) : ?>
 				<div class="notice notice-error inline">
 					<p><?php echo esc_html( (string) ( $usage_response['message'] ?? __( 'Could not load daily asset usage.', 'smooth-cdn-connector' ) ) ); ?></p>
@@ -773,6 +774,7 @@ class Admin {
 				);
 				?>
 			</p>
+			</div>
 		</div>
 		<?php
 	}
@@ -793,6 +795,7 @@ class Admin {
 			<?php $this->render_flash(); ?>
 			<?php $this->render_active_sync_banner(); ?>
 			<h1><?php esc_html_e( 'Restore assets from CDN', 'smooth-cdn-connector' ); ?></h1>
+			<div class="card" style="max-width:unset;">
 			<p><?php esc_html_e( 'Assets listed here still exist in Smooth Bundle but no longer have a matching WordPress Media Library item.', 'smooth-cdn-connector' ); ?></p>
 			<?php if ( empty( $response['success'] ) ) : ?>
 				<div class="notice notice-error"><p><?php echo esc_html( (string) ( $response['message'] ?? __( 'Could not fetch project assets from Smooth Bundle.', 'smooth-cdn-connector' ) ) ); ?></p></div>
@@ -825,6 +828,7 @@ class Admin {
 					</tbody>
 				</table>
 			<?php endif; ?>
+			</div>
 		</div>
 		<?php
 	}
@@ -852,6 +856,7 @@ class Admin {
 			<?php $this->render_active_sync_banner(); ?>
 			<h1><?php esc_html_e( 'Accesses', 'smooth-cdn-connector' ); ?></h1>
 
+			<div class="card" style="max-width:unset;">
 			<?php if ( empty( $accesses_response['success'] ) ) : ?>
 				<div class="notice notice-error inline">
 					<p><?php echo esc_html( (string) ( $accesses_response['message'] ?? __( 'Could not load project accesses.', 'smooth-cdn-connector' ) ) ); ?></p>
@@ -863,6 +868,7 @@ class Admin {
 			<p style="margin-top:16px;">
 				<a href="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--grant-access' ) ); ?>" class="button button-primary"><?php esc_html_e( 'Grant access', 'smooth-cdn-connector' ); ?></a>
 			</p>
+			</div>
 		</div>
 		<?php
 	}
@@ -900,13 +906,9 @@ class Admin {
 		<div class="wrap">
 			<?php $this->render_flash(); ?>
 			<?php $this->render_active_sync_banner(); ?>
-			<h1>
-				<?php esc_html_e( 'Collaborators', 'smooth-cdn-connector' ); ?>
-				<?php if ( ! $show_form ) : ?>
-					<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'smooth-cdn-connector--collaborators', 'smoothcc_action' => 'new' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Add collaborator', 'smooth-cdn-connector' ); ?></a>
-				<?php endif; ?>
-			</h1>
+			<h1><?php esc_html_e( 'Collaborators', 'smooth-cdn-connector' ); ?></h1>
 
+			<div class="card" style="max-width:unset;">
 			<?php if ( empty( $collaborators_response['success'] ) ) : ?>
 				<div class="notice notice-error inline">
 					<p><?php echo esc_html( (string) ( $collaborators_response['message'] ?? __( 'Could not load project collaborators.', 'smooth-cdn-connector' ) ) ); ?></p>
@@ -917,7 +919,11 @@ class Admin {
 				<?php $this->render_collaborator_form( $editing_collaborator ); ?>
 			<?php else : ?>
 				<?php $list_table->display(); ?>
+				<p style="margin-top:16px;">
+					<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'smooth-cdn-connector--collaborators', 'smoothcc_action' => 'new' ], admin_url( 'admin.php' ) ) ); ?>" class="button button-primary"><?php esc_html_e( 'Add collaborator', 'smooth-cdn-connector' ); ?></a>
+				</p>
 			<?php endif; ?>
+			</div>
 		</div>
 		<?php
 	}
@@ -940,6 +946,7 @@ class Admin {
 			<?php $this->render_flash(); ?>
 			<?php $this->render_active_sync_banner(); ?>
 			<h1><?php esc_html_e( 'Grant access', 'smooth-cdn-connector' ); ?></h1>
+			<div class="card" style="max-width:unset;">
 			<?php if ( empty( $asset_options ) ) : ?>
 				<div class="notice notice-warning inline">
 					<p><?php esc_html_e( 'You have no protected assets in this project to assign access to', 'smooth-cdn-connector' ); ?></p>
@@ -984,6 +991,7 @@ class Admin {
 					<?php submit_button( __( 'Grant access', 'smooth-cdn-connector' ) ); ?>
 				</form>
 			<?php endif; ?>
+			</div>
 		</div>
 		<?php
 	}
@@ -1013,6 +1021,7 @@ class Admin {
 			?>
 			<div class="wrap">
 				<h1><?php esc_html_e( 'Sync progress', 'smooth-cdn-connector' ); ?></h1>
+				<div class="card" style="max-width:unset;">
 				<p><?php esc_html_e( 'Smooth CDN Connector is syncing enabled assets.', 'smooth-cdn-connector' ); ?></p>
 				<div id="smoothcc-sync-progress-root" data-sync-token="<?php echo esc_attr( $sync_token ); ?>" data-status="<?php echo esc_attr( (string) ( $state['status'] ?? 'pending' ) ); ?>" data-media-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--assets' ) ); ?>">
 					<p id="smoothcc-sync-status"><?php esc_html_e( 'Starting sync...', 'smooth-cdn-connector' ); ?></p>
@@ -1040,6 +1049,7 @@ class Admin {
 							<?php endforeach; ?>
 						</ul>
 				</div>
+			</div>
 			</div>
 		</div>
 		<?php
@@ -1069,6 +1079,7 @@ class Admin {
 			?>
 			<div class="wrap">
 				<h1><?php esc_html_e( 'Purge progress', 'smooth-cdn-connector' ); ?></h1>
+				<div class="card" style="max-width:unset;">
 				<p><?php esc_html_e( 'Purge runs in chunks. It removes assets from Smooth Bundle and disables all local assets while keeping your connection and project settings.', 'smooth-cdn-connector' ); ?></p>
 				<div id="smoothcc-purge-progress-root" data-purge-token="<?php echo esc_attr( $purge_token ); ?>" data-settings-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--settings' ) ); ?>">
 					<p id="smoothcc-purge-status"><?php esc_html_e( 'Starting purge...', 'smooth-cdn-connector' ); ?></p>
@@ -1094,6 +1105,7 @@ class Admin {
 							<?php endforeach; ?>
 						</ul>
 				</div>
+			</div>
 			</div>
 		</div>
 		<?php
@@ -1123,6 +1135,7 @@ class Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Unsync progress', 'smooth-cdn-connector' ); ?></h1>
+			<div class="card" style="max-width:unset;">
 			<p><?php esc_html_e( 'Unsync removes selected assets from Smooth Bundle in chunks and only then disables them locally.', 'smooth-cdn-connector' ); ?></p>
 			<div id="smoothcc-unsync-progress-root" data-unsync-token="<?php echo esc_attr( $unsync_token ); ?>" data-assets-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--assets' ) ); ?>">
 				<p id="smoothcc-unsync-status"><?php esc_html_e( 'Starting unsync...', 'smooth-cdn-connector' ); ?></p>
@@ -1147,6 +1160,7 @@ class Admin {
 						<?php endforeach; ?>
 					</ul>
 				</div>
+			</div>
 			</div>
 		</div>
 		<?php
@@ -1176,6 +1190,7 @@ class Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Restore progress', 'smooth-cdn-connector' ); ?></h1>
+			<div class="card" style="max-width:unset;">
 			<p><?php esc_html_e( 'Offloaded media files are being restored from Smooth Bundle in chunks. Keep this page open until it finishes.', 'smooth-cdn-connector' ); ?></p>
 			<div id="smoothcc-restore-progress-root" data-restore-token="<?php echo esc_attr( $restore_token ); ?>" data-settings-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--settings' ) ); ?>">
 				<p id="smoothcc-restore-status"><?php esc_html_e( 'Starting restore...', 'smooth-cdn-connector' ); ?></p>
@@ -1202,6 +1217,24 @@ class Admin {
 					</ul>
 				</div>
 			</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	private function render_connection_overview_card( array $options, string $return_page ): void {
+		?>
+		<div class="card" style="max-width:unset;">
+			<div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px;">
+				<h2 style="margin:0;"><?php esc_html_e( 'Connection Overview', 'smooth-cdn-connector' ); ?></h2>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+					<?php wp_nonce_field( 'smoothcc_refresh_account_status_action', 'smoothcc_nonce' ); ?>
+					<input type="hidden" name="action" value="smoothcc_refresh_account_status">
+					<input type="hidden" name="return_page" value="<?php echo esc_attr( $return_page ); ?>">
+					<?php submit_button( __( 'Refresh', 'smooth-cdn-connector' ), 'secondary small', '', false ); ?>
+				</form>
+			</div>
+			<?php $this->render_connection_summary_table( $options ); ?>
 		</div>
 		<?php
 	}
@@ -1210,6 +1243,8 @@ class Admin {
 		$is_connected       = $this->settings->is_connected();
 		$user_plan          = trim( (string) ( $options['user_plan'] ?? '' ) );
 		$account_storage    = trim( (string) ( $options['account_storage'] ?? '' ) );
+		$connected_user_email   = trim( (string) ( $options['user_email'] ?? '' ) );
+		$connected_project_name = trim( (string) ( $options['project_name'] ?? '' ) );
 		$status_payload     = [];
 		$usage              = [];
 		$requests_display   = '-';
@@ -1221,6 +1256,13 @@ class Admin {
 			if ( ! empty( $status_response['success'] ) && isset( $status_response['data'] ) && is_array( $status_response['data'] ) ) {
 				$status_payload = $status_response['data'];
 			}
+
+			if ( '' === $connected_project_name ) {
+				$project_response = $this->client->refresh_project_metadata();
+				if ( ! empty( $project_response['success'] ) && isset( $project_response['data'] ) && is_array( $project_response['data'] ) ) {
+					$connected_project_name = $this->extract_project_name_value( $project_response['data'] );
+				}
+			}
 		}
 
 		if ( isset( $status_payload['usage'] ) && is_array( $status_payload['usage'] ) ) {
@@ -1230,6 +1272,16 @@ class Admin {
 		$status_user_plan = $this->extract_user_plan_value( $status_payload );
 		if ( '' !== $status_user_plan ) {
 			$user_plan = $status_user_plan;
+		}
+
+		$status_user_email = $this->extract_user_email_value( $status_payload );
+		if ( '' !== $status_user_email ) {
+			$connected_user_email = $status_user_email;
+		}
+
+		$status_project_name = $this->extract_project_name_value( $status_payload );
+		if ( '' !== $status_project_name ) {
+			$connected_project_name = $status_project_name;
 		}
 
 		$status_account_storage = $this->extract_account_storage_value( $status_payload );
@@ -1252,9 +1304,27 @@ class Admin {
 			<tbody>
 			<tr>
 				<td><strong><?php esc_html_e( 'Status', 'smooth-cdn-connector' ); ?></strong></td>
-				<td><?php echo esc_html( $is_connected ? __( 'Connected', 'smooth-cdn-connector' ) : __( 'Not connected', 'smooth-cdn-connector' ) ); ?></td>
+				<td>
+					<?php
+					echo esc_html(
+						$is_connected
+							? ( '' !== $connected_user_email
+								? sprintf(
+									/* translators: %s: connected user email */
+									__( 'Connected (%s)', 'smooth-cdn-connector' ),
+									$connected_user_email
+								)
+								: __( 'Connected', 'smooth-cdn-connector' ) )
+							: __( 'Not connected', 'smooth-cdn-connector' )
+					);
+					?>
+				</td>
 			</tr>
 			<?php if ( $is_connected ) : ?>
+				<tr>
+					<td><strong><?php esc_html_e( 'Connected project', 'smooth-cdn-connector' ); ?></strong></td>
+					<td><?php echo esc_html( '' !== $connected_project_name ? $connected_project_name : '-' ); ?></td>
+				</tr>
 				<tr>
 					<td><strong><?php esc_html_e( 'User plan', 'smooth-cdn-connector' ); ?></strong></td>
 					<td><?php echo esc_html( '' !== $plan_label ? $plan_label : '-' ); ?></td>
@@ -1722,6 +1792,66 @@ class Admin {
 		}
 
 		return trim( (string) ( $payload['plan'] ?? '' ) );
+	}
+
+	private function extract_user_email_value( array $payload ): string {
+		$candidates = [
+			$payload['email'] ?? '',
+			$payload['user_email'] ?? '',
+			$payload['userEmail'] ?? '',
+		];
+
+		if ( isset( $payload['user'] ) && is_array( $payload['user'] ) ) {
+			$candidates[] = $payload['user']['email'] ?? '';
+			$candidates[] = $payload['user']['user_email'] ?? '';
+			$candidates[] = $payload['user']['userEmail'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$email = sanitize_email( trim( (string) $candidate ) );
+			if ( '' !== $email ) {
+				return $email;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_project_name_value( array $payload ): string {
+		$candidates = [
+			$payload['name'] ?? '',
+			$payload['project_name'] ?? '',
+			$payload['projectName'] ?? '',
+		];
+
+		if ( isset( $payload['project'] ) && is_array( $payload['project'] ) ) {
+			$candidates[] = $payload['project']['name'] ?? '';
+			$candidates[] = $payload['project']['project_name'] ?? '';
+			$candidates[] = $payload['project']['projectName'] ?? '';
+		}
+
+		if ( isset( $payload['currentProject'] ) && is_array( $payload['currentProject'] ) ) {
+			$candidates[] = $payload['currentProject']['name'] ?? '';
+			$candidates[] = $payload['currentProject']['project_name'] ?? '';
+			$candidates[] = $payload['currentProject']['projectName'] ?? '';
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( ! is_scalar( $candidate ) ) {
+				continue;
+			}
+
+			$name = trim( sanitize_text_field( (string) $candidate ) );
+			if ( '' !== $name ) {
+				return $name;
+			}
+		}
+
+		return '';
 	}
 
 	private function extract_assets_per_project_value( array $payload ): string {
@@ -2307,6 +2437,13 @@ class Admin {
 		}
 
 		$this->client->clear_cached_status_payload();
+		$project_response = $this->client->refresh_project_metadata();
+		if ( empty( $project_response['success'] ) ) {
+			$message = trim( (string) ( $project_response['message'] ?? '' ) );
+			if ( '' !== $message ) {
+				$this->flash( 'error', $message );
+			}
+		}
 
 		wp_safe_redirect( $this->admin_page_url( $return_page ) );
 		exit;
@@ -2487,6 +2624,7 @@ class Admin {
 		$attachment_ids = array_values( array_filter( $attachment_ids ) );
 
 		$this->cancel_background_sync_for_purge( $attachment_ids );
+		$this->disable_connector_sync_for_purge();
 
 		if ( $this->has_post_flag( 'async_purge' ) ) {
 			$token = $this->create_purge_progress_state( $attachment_ids );
@@ -3293,8 +3431,19 @@ class Admin {
 
 		$upload_remaining = isset( $state['upload_remaining_ids'] ) && is_array( $state['upload_remaining_ids'] ) ? array_values( array_map( 'intval', $state['upload_remaining_ids'] ) ) : [];
 		if ( ! empty( $upload_remaining ) ) {
-			$chunk_ids = array_slice( $upload_remaining, 0, self::SYNC_PROGRESS_CHUNK_SIZE );
-			$state['upload_remaining_ids'] = array_slice( $upload_remaining, self::SYNC_PROGRESS_CHUNK_SIZE );
+			$chunk_ids = $this->select_sync_upload_chunk_ids( $upload_remaining );
+			if ( empty( $chunk_ids ) ) {
+				$chunk_ids = [ (int) reset( $upload_remaining ) ];
+			}
+			$chunk_map = array_fill_keys( array_map( 'intval', $chunk_ids ), true );
+			$state['upload_remaining_ids'] = array_values(
+				array_filter(
+					$upload_remaining,
+					static function ( int $attachment_id ) use ( $chunk_map ): bool {
+						return ! isset( $chunk_map[ $attachment_id ] );
+					}
+				)
+			);
 			$state['phase']                = 'upload';
 
 			try {
@@ -3389,6 +3538,7 @@ class Admin {
 
 		$purge_ids = isset( $state['remaining_ids'] ) && is_array( $state['remaining_ids'] ) ? $state['remaining_ids'] : [];
 		$this->cancel_background_sync_for_purge( $purge_ids );
+		$this->disable_connector_sync_for_purge();
 
 		$remaining_ids = isset( $state['remaining_ids'] ) && is_array( $state['remaining_ids'] ) ? array_values( $state['remaining_ids'] ) : [];
 		if ( empty( $remaining_ids ) ) {
@@ -3634,6 +3784,46 @@ class Admin {
 		if ( '' !== $lock_owner ) {
 			$this->sync->release_sync_lock( $lock_owner );
 		}
+	}
+
+	private function select_sync_upload_chunk_ids( array $attachment_ids ): array {
+		$chunk = [];
+		$bytes = 0;
+		$items = $this->repository->find_by_ids( $attachment_ids );
+		$items_by_id = [];
+
+		foreach ( $items as $item ) {
+			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+			if ( $attachment_id > 0 ) {
+				$items_by_id[ $attachment_id ] = $item;
+			}
+		}
+
+		foreach ( $attachment_ids as $attachment_id ) {
+			$attachment_id = (int) $attachment_id;
+			if ( $attachment_id <= 0 ) {
+				continue;
+			}
+
+			$item      = isset( $items_by_id[ $attachment_id ] ) && is_array( $items_by_id[ $attachment_id ] ) ? $items_by_id[ $attachment_id ] : [];
+			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
+			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
+
+			if (
+				! empty( $chunk )
+				&& (
+					count( $chunk ) >= self::SYNC_PROGRESS_CHUNK_SIZE
+					|| ( $bytes + $file_size ) > self::SYNC_PROGRESS_CHUNK_BYTES
+				)
+			) {
+				break;
+			}
+
+			$chunk[] = $attachment_id;
+			$bytes  += max( 0, $file_size );
+		}
+
+		return $chunk;
 	}
 
 	private function flash_sync_lock_busy_notice(): void {
@@ -4111,6 +4301,18 @@ class Admin {
 		}
 
 		$this->sync->cancel_active_sync_processes( $attachment_ids );
+	}
+
+	private function disable_connector_sync_for_purge(): void {
+		$this->settings->update(
+			[
+				'auto_sync_enabled'            => false,
+				'media_items_sync_enabled'     => false,
+				'codebase_assets_sync_enabled' => false,
+				'codebase_source_sync_defaults' => [],
+			]
+		);
+		$this->sync->clear_schedule();
 	}
 
 	private function clear_connector_asset_cache(): void {
