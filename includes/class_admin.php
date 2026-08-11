@@ -12,8 +12,8 @@ class Admin {
 	private const UNSYNC_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_unsync_progress_';
 	private const PURGE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_purge_progress_';
 	private const RESTORE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_restore_progress_';
-	private const SYNC_PROGRESS_CHUNK_SIZE = 3;
-	private const SYNC_PROGRESS_CHUNK_BYTES = 5000000;
+	private const SYNC_PROGRESS_CHUNK_SIZE = 9;
+	private const SYNC_PROGRESS_CHUNK_BYTES = 100000000;
 	private const UNSYNC_PROGRESS_CHUNK_SIZE = 100;
 	private const PURGE_PROGRESS_CHUNK_SIZE = 5;
 	private const RESTORE_PROGRESS_CHUNK_SIZE = 100;
@@ -225,11 +225,14 @@ class Admin {
 			return;
 		}
 
+		$admin_script_path    = SMOOTH_CDN_CONNECTOR_PATH . 'assets/js/admin.js';
+		$admin_script_version = is_file( $admin_script_path ) ? (string) filemtime( $admin_script_path ) : SMOOTH_CDN_CONNECTOR_VERSION;
+
 		wp_enqueue_script(
 			'smooth-cdn-connector-admin',
 			SMOOTH_CDN_CONNECTOR_URL . 'assets/js/admin.js',
 			[],
-			SMOOTH_CDN_CONNECTOR_VERSION,
+			$admin_script_version,
 			true
 		);
 
@@ -1035,8 +1038,8 @@ class Admin {
 						<tbody>
 						<tr><td><strong><?php esc_html_e( 'Remaining', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-remaining"><?php echo esc_html( (string) $remaining ); ?></td></tr>
 						<tr><td><strong><?php esc_html_e( 'Processed', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-processed"><?php echo esc_html( (string) $processed ); ?></td></tr>
-						<tr><td><strong><?php esc_html_e( 'Files to upload', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-synced"><?php echo esc_html( (string) $synced ); ?></td></tr>
-						<tr><td><strong><?php esc_html_e( 'Files to download', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-downloaded"><?php echo esc_html( (string) $downloaded ); ?></td></tr>
+						<tr><td><strong><?php esc_html_e( 'Uploaded files', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-synced"><?php echo esc_html( (string) $synced ); ?></td></tr>
+						<tr><td><strong><?php esc_html_e( 'Downloaded files', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-downloaded"><?php echo esc_html( (string) $downloaded ); ?></td></tr>
 						<tr><td><strong><?php esc_html_e( 'Failed', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-failed"><?php echo esc_html( (string) $failed ); ?></td></tr>
 						<tr><td><strong><?php esc_html_e( 'Skipped', 'smooth-cdn-connector' ); ?></strong></td><td id="smoothcc-sync-skipped"><?php echo esc_html( (string) $skipped ); ?></td></tr>
 						</tbody>
@@ -2602,7 +2605,7 @@ class Admin {
 			'success',
 			sprintf(
 				/* translators: 1: upload count, 2: download count, 3: skipped count */
-				__( 'Sync summary finished. Files to upload: %1$d, files to download: %2$d, skipped: %3$d.', 'smooth-cdn-connector' ),
+				__( 'Sync summary finished. Uploaded files: %1$d, downloaded files: %2$d, skipped: %3$d.', 'smooth-cdn-connector' ),
 				(int) ( $summary['synced'] ?? 0 ),
 				(int) ( $summary['downloaded'] ?? 0 ),
 				(int) ( $summary['skipped'] ?? 0 )
@@ -4179,7 +4182,7 @@ class Admin {
 		$scope_origin = sanitize_key( (string) ( $state['scope_origin'] ?? '' ) );
 		$message      = sprintf(
 			/* translators: 1: upload count, 2: download count, 3: failed count, 4: skipped count */
-			__( 'Sync summary finished. Files to upload: %1$d, files to download: %2$d, failed: %3$d, skipped: %4$d.', 'smooth-cdn-connector' ),
+			__( 'Sync summary finished. Uploaded files: %1$d, downloaded files: %2$d, failed: %3$d, skipped: %4$d.', 'smooth-cdn-connector' ),
 			(int) ( $state['synced'] ?? 0 ),
 			(int) ( $state['downloaded'] ?? 0 ),
 			(int) ( $state['failed'] ?? 0 ),
@@ -4318,7 +4321,6 @@ class Admin {
 	private function clear_connector_asset_cache(): void {
 		$this->repository->clear();
 		delete_option( 'scdn_cdn_connector_json_store' );
-		delete_option( 'scdn_api_accelerator_json_store' );
 	}
 
 	private function delete_cdn_assets_for_attachment_ids( array $attachment_ids ): array {

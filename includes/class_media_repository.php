@@ -721,6 +721,7 @@ class Media_Repository {
 				'uploaded_targets'     => [],
 				'last_synced_at'       => '',
 				'last_synced_hash'     => '',
+				'file_hash_cache'      => [],
 				'last_error'           => '',
 				'updated_at'           => $now,
 			],
@@ -733,6 +734,7 @@ class Media_Repository {
 		$item['local_offloaded']  = array_key_exists( 'local_offloaded', $item ) ? ! empty( $item['local_offloaded'] ) : false;
 		$item['syncable']         = array_key_exists( 'syncable', $item ) ? ! empty( $item['syncable'] ) : true;
 		$item['uploaded_targets'] = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? array_values( $item['uploaded_targets'] ) : [];
+		$item['file_hash_cache']  = isset( $item['file_hash_cache'] ) && is_array( $item['file_hash_cache'] ) ? $item['file_hash_cache'] : [];
 		$item['updated_at']       = $now;
 
 		return $item;

@@ -10,7 +10,7 @@
  * License:             GPL v2 or later
  * Text Domain:         smooth-cdn-connector
  *
- * Version:             1.4.2
+ * Version:             1.4.3
  */
 
 namespace SmoothCDN\CDNConnector;
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 define( 'SMOOTH_CDN_CONNECTOR_PATH', plugin_dir_path( __FILE__ ) );
 define( 'SMOOTH_CDN_CONNECTOR_URL', plugin_dir_url( __FILE__ ) );
-define( 'SMOOTH_CDN_CONNECTOR_VERSION', '1.4.2' );
+define( 'SMOOTH_CDN_CONNECTOR_VERSION', '1.4.3' );
 define( 'SMOOTH_CDN_CONNECTOR_TEXTDOMAIN', 'smooth-cdn-connector' );
 define( 'SMOOTH_CDN_CONNECTOR_NONCE', 'smooth_cdn_connector_nonce' );
 

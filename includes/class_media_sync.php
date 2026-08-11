@@ -7,10 +7,15 @@ defined( 'ABSPATH' ) || exit;
 class Media_Sync {
 	public const CRON_HOOK = 'scdn_cdn_connector_sync_event';
 	public const IMMEDIATE_SELECTED_SYNC_HOOK = 'scdn_cdn_connector_immediate_selected_sync_event';
+	public const AUTO_SYNC_BATCH_HOOK = 'scdn_cdn_connector_auto_sync_batch_event';
 	private const IMMEDIATE_SELECTED_SYNC_TRANSIENT_PREFIX = 'smoothcc_immediate_selected_sync_';
 	private const ATTACHMENT_QUEUE_TRANSIENT_PREFIX = 'smoothcc_attachment_sync_queued_';
 	private const ATTACHMENT_METADATA_SYNC_TRANSIENT_PREFIX = 'smoothcc_attachment_metadata_sync_';
 	private const ATTACHMENT_METADATA_SYNC_DELAY = 5;
+	private const AUTO_SYNC_STATE_TRANSIENT_KEY = 'smoothcc_auto_sync_state';
+	private const AUTO_SYNC_BATCH_SIZE = 3;
+	private const AUTO_SYNC_BATCH_BYTES = 100000000;
+	private const AUTO_SYNC_BATCH_DELAY = 5;
 	private const SYNC_LOCK_OPTION = 'smoothcc_sync_process_lock';
 	private const SYNC_CANCELLED_TRANSIENT_PREFIX = 'smoothcc_sync_cancelled_';
 	private const SYNC_LOCK_TTL = 5 * MINUTE_IN_SECONDS;
@@ -33,6 +38,7 @@ class Media_Sync {
 	public function hooks(): void {
 		add_action( self::CRON_HOOK, [ $this, 'run_scheduled_sync' ] );
 		add_action( self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $this, 'run_immediate_selected_sync_event' ], 10, 1 );
+		add_action( self::AUTO_SYNC_BATCH_HOOK, [ $this, 'run_scheduled_sync_batch' ], 10, 1 );
 		add_action( 'add_attachment', [ $this, 'handle_attachment_upload' ] );
 		add_filter( 'wp_generate_attachment_metadata', [ $this, 'handle_attachment_metadata_generated' ], 20, 2 );
 		add_filter( 'wp_update_attachment_metadata', [ $this, 'handle_attachment_metadata_updated' ], 20, 2 );
@@ -89,6 +95,8 @@ class Media_Sync {
 	public function clear_schedule(): void {
 		$this->clear_legacy_scheduled_sync();
 		wp_clear_scheduled_hook( self::IMMEDIATE_SELECTED_SYNC_HOOK );
+		wp_clear_scheduled_hook( self::AUTO_SYNC_BATCH_HOOK );
+		delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 	}
 
 	public function capture_frontend_enqueued_scripts(): void {
@@ -101,19 +109,41 @@ class Media_Sync {
 
 	public function run_scheduled_sync(): void {
 		if ( ! $this->settings->is_connected() ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 			return;
 		}
 
-		$lock_owner = 'cron_' . md5( uniqid( 'smoothcc_cron_sync_', true ) );
-		if ( ! $this->acquire_sync_lock( $lock_owner, 'auto_sync' ) ) {
+		$state = $this->get_auto_sync_state();
+		if ( ! is_array( $state ) || empty( $state['remaining_ids'] ) ) {
+			$state = $this->create_auto_sync_state();
+		}
+
+		if ( empty( $state['remaining_ids'] ) ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 			return;
 		}
 
-		try {
-			$this->run_enabled_assets_sync( 'auto_sync' );
-		} finally {
-			$this->release_sync_lock( $lock_owner );
+		$this->process_auto_sync_batch( $state );
+	}
+
+	public function run_scheduled_sync_batch( $token ): void {
+		if ( ! $this->settings->is_connected() ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
+			return;
 		}
+
+		$token = sanitize_key( (string) $token );
+		$state = $this->get_auto_sync_state();
+		if ( ! is_array( $state ) || $token !== sanitize_key( (string) ( $state['token'] ?? '' ) ) ) {
+			return;
+		}
+
+		if ( empty( $state['remaining_ids'] ) ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
+			return;
+		}
+
+		$this->process_auto_sync_batch( $state );
 	}
 
 	public function filter_attachment_url( string $url, int $attachment_id ): string {
@@ -868,6 +898,8 @@ class Media_Sync {
 		}
 
 		wp_clear_scheduled_hook( self::IMMEDIATE_SELECTED_SYNC_HOOK );
+		wp_clear_scheduled_hook( self::AUTO_SYNC_BATCH_HOOK );
+		delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 		$this->clear_queued_attachment_syncs( $attachment_ids );
 	}
 
@@ -1865,6 +1897,7 @@ class Media_Sync {
 			return [];
 		}
 
+		$file_hash_cache = $this->normalize_file_hash_cache( isset( $item['file_hash_cache'] ) && is_array( $item['file_hash_cache'] ) ? $item['file_hash_cache'] : [] );
 		$asset = $this->build_sync_asset_payload(
 			(string) $attachment_id,
 			(string) ( $item['upload_path'] ?? '' ),
@@ -1874,8 +1907,10 @@ class Media_Sync {
 			'original',
 			! empty( $item['is_protected'] ),
 			(string) $attachment_id,
-			''
+			'',
+			$file_hash_cache
 		);
+		$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 
 		return is_array( $asset ) ? [ $asset ] : [];
 	}
@@ -1897,6 +1932,7 @@ class Media_Sync {
 
 		$assets         = [];
 		$base_mime_type = trim( (string) ( $item['mime_type'] ?? 'application/octet-stream' ) );
+		$file_hash_cache = $this->normalize_file_hash_cache( isset( $item['file_hash_cache'] ) && is_array( $item['file_hash_cache'] ) ? $item['file_hash_cache'] : [] );
 		$metadata       = wp_get_attachment_metadata( $attachment_id );
 		$metadata       = is_array( $metadata ) ? $metadata : [];
 		$original_directory = wp_normalize_path( dirname( $file_path ) );
@@ -1921,7 +1957,8 @@ class Media_Sync {
 				'source_original',
 				! empty( $item['is_protected'] ),
 				$root_asset_key,
-				''
+				'',
+				$file_hash_cache
 			);
 
 			if ( is_array( $source_original_asset ) ) {
@@ -1943,7 +1980,8 @@ class Media_Sync {
 				'original',
 				! empty( $item['is_protected'] ),
 				$root_asset_key,
-				$has_source_original ? $root_asset_key : ''
+				$has_source_original ? $root_asset_key : '',
+				$file_hash_cache
 			);
 		}
 
@@ -1953,18 +1991,22 @@ class Media_Sync {
 		}
 
 		if ( 'image/svg+xml' === strtolower( $base_mime_type ) ) {
+			$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 			return $assets;
 		}
 
 		if ( ! wp_attachment_is_image( $attachment_id ) ) {
+			$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 			return $assets;
 		}
 
 		if ( empty( $metadata['sizes'] ) || ! is_array( $metadata['sizes'] ) ) {
+			$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 			return $assets;
 		}
 
 		if ( ! $has_root_asset ) {
+			$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 			return $assets;
 		}
 
@@ -2001,7 +2043,8 @@ class Media_Sync {
 				'size:' . sanitize_key( (string) $size_key ),
 				! empty( $item['is_protected'] ),
 				$root_asset_key,
-				$root_asset_key
+				$root_asset_key,
+				$file_hash_cache
 			);
 
 			if ( is_array( $variant_asset ) ) {
@@ -2009,10 +2052,12 @@ class Media_Sync {
 			}
 		}
 
+		$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
+
 		return $this->dedupe_sync_assets_by_location( $assets );
 	}
 
-	private function build_sync_asset_payload( string $asset_key, string $path, string $filename, string $file_path, string $mime_type, string $variant_key, bool $is_protected = false, string $root_asset_key = '', string $parent_asset_key = '' ): ?array {
+	private function build_sync_asset_payload( string $asset_key, string $path, string $filename, string $file_path, string $mime_type, string $variant_key, bool $is_protected, string $root_asset_key, string $parent_asset_key, array &$file_hash_cache ): ?array {
 		$asset_key = trim( $asset_key );
 		$filename  = trim( $filename );
 		$file_path = trim( $file_path );
@@ -2025,7 +2070,7 @@ class Media_Sync {
 			return null;
 		}
 
-		$file_hash = md5_file( $file_path );
+		$file_hash = $this->get_file_hash_with_cache( $file_path, $file_hash_cache );
 
 		return [
 			'id'          => $asset_key,
@@ -2040,6 +2085,80 @@ class Media_Sync {
 			'parent_asset_key' => $parent_asset_key,
 			'is_original'      => '' === $parent_asset_key,
 		];
+	}
+
+	private function get_file_hash_with_cache( string $file_path, array &$file_hash_cache ): string {
+		$file_path = wp_normalize_path( trim( $file_path ) );
+		if ( '' === $file_path || ! is_file( $file_path ) ) {
+			return '';
+		}
+
+		$file_size = (int) filesize( $file_path );
+		$file_mtime = (int) filemtime( $file_path );
+		$cached = isset( $file_hash_cache[ $file_path ] ) && is_array( $file_hash_cache[ $file_path ] ) ? $file_hash_cache[ $file_path ] : [];
+
+		if (
+			$file_size === (int) ( $cached['size'] ?? -1 )
+			&& $file_mtime === (int) ( $cached['mtime'] ?? -1 )
+			&& '' !== trim( (string) ( $cached['hash'] ?? '' ) )
+		) {
+			return trim( (string) $cached['hash'] );
+		}
+
+		$file_hash = md5_file( $file_path );
+		$file_hash = is_string( $file_hash ) ? $file_hash : '';
+
+		$file_hash_cache[ $file_path ] = [
+			'size'  => $file_size,
+			'mtime' => $file_mtime,
+			'hash'  => $file_hash,
+		];
+
+		return $file_hash;
+	}
+
+	private function normalize_file_hash_cache( array $file_hash_cache ): array {
+		$normalized = [];
+
+		foreach ( $file_hash_cache as $file_path => $cache_entry ) {
+			$file_path = wp_normalize_path( trim( (string) $file_path ) );
+			if ( '' === $file_path || ! is_array( $cache_entry ) ) {
+				continue;
+			}
+
+			$file_hash = trim( (string) ( $cache_entry['hash'] ?? '' ) );
+			if ( '' === $file_hash ) {
+				continue;
+			}
+
+			$normalized[ $file_path ] = [
+				'size'  => max( 0, (int) ( $cache_entry['size'] ?? 0 ) ),
+				'mtime' => max( 0, (int) ( $cache_entry['mtime'] ?? 0 ) ),
+				'hash'  => $file_hash,
+			];
+		}
+
+		return $normalized;
+	}
+
+	private function persist_file_hash_cache_if_changed( int $attachment_id, array $item, array $file_hash_cache ): void {
+		if ( 0 === $attachment_id ) {
+			return;
+		}
+
+		$normalized_cache = $this->normalize_file_hash_cache( $file_hash_cache );
+		$existing_cache   = $this->normalize_file_hash_cache( isset( $item['file_hash_cache'] ) && is_array( $item['file_hash_cache'] ) ? $item['file_hash_cache'] : [] );
+
+		if ( wp_json_encode( $normalized_cache ) === wp_json_encode( $existing_cache ) ) {
+			return;
+		}
+
+		$this->repository->upsert(
+			$attachment_id,
+			[
+				'file_hash_cache' => $normalized_cache,
+			]
+		);
 	}
 
 	private function dedupe_sync_assets_by_location( array $assets ): array {
@@ -3463,6 +3582,154 @@ class Media_Sync {
 
 	private function attachment_metadata_sync_transient_key( int $attachment_id ): string {
 		return self::ATTACHMENT_METADATA_SYNC_TRANSIENT_PREFIX . $attachment_id;
+	}
+
+	private function get_auto_sync_state(): ?array {
+		$state = get_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
+
+		return is_array( $state ) ? $state : null;
+	}
+
+	private function set_auto_sync_state( array $state ): void {
+		set_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY, $state, 2 * HOUR_IN_SECONDS );
+	}
+
+	private function create_auto_sync_state(): array {
+		$this->refresh_asset_indexes();
+
+		$attachment_ids = $this->collect_syncable_media_ids();
+		$token          = sanitize_key( wp_generate_password( 32, false, false ) );
+		if ( '' === $token ) {
+			$token = md5( uniqid( 'smoothcc_auto_sync_', true ) );
+		}
+
+		$state = [
+			'token'         => $token,
+			'remaining_ids' => array_values( array_map( 'intval', $attachment_ids ) ),
+			'total'         => count( $attachment_ids ),
+			'processed'     => 0,
+			'synced'        => 0,
+			'failed'        => 0,
+			'skipped'       => 0,
+			'errors'        => [],
+			'started_at'    => time(),
+		];
+
+		$this->set_auto_sync_state( $state );
+
+		return $state;
+	}
+
+	private function process_auto_sync_batch( array $state ): void {
+		$remaining_ids = isset( $state['remaining_ids'] ) && is_array( $state['remaining_ids'] ) ? array_values( array_map( 'intval', $state['remaining_ids'] ) ) : [];
+		if ( empty( $remaining_ids ) ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
+			return;
+		}
+
+		$token      = sanitize_key( (string) ( $state['token'] ?? '' ) );
+		$lock_owner = 'auto_' . ( '' !== $token ? $token : md5( uniqid( 'smoothcc_auto_sync_', true ) ) );
+		if ( ! $this->acquire_sync_lock( $lock_owner, 'auto_sync' ) ) {
+			$this->schedule_next_auto_sync_batch( $token, MINUTE_IN_SECONDS );
+			return;
+		}
+
+		$batch_ids = $this->select_auto_sync_batch_ids( $remaining_ids );
+		if ( empty( $batch_ids ) ) {
+			$batch_ids = [ (int) reset( $remaining_ids ) ];
+		}
+
+		$batch_map = array_fill_keys( array_map( 'intval', $batch_ids ), true );
+		$state['remaining_ids'] = array_values(
+			array_filter(
+				$remaining_ids,
+				static function ( int $attachment_id ) use ( $batch_map ): bool {
+					return ! isset( $batch_map[ $attachment_id ] );
+				}
+			)
+		);
+		$this->set_auto_sync_state( $state );
+
+		try {
+			$summary = $this->sync_selected_media_items( $batch_ids, 'auto_sync' );
+		} catch ( \Throwable $e ) {
+			$summary = [
+				'processed' => count( $batch_ids ),
+				'synced'    => 0,
+				'failed'    => count( $batch_ids ),
+				'skipped'   => 0,
+				'errors'    => [ $e->getMessage() ],
+			];
+		} finally {
+			$this->release_sync_lock( $lock_owner );
+		}
+
+		$state['processed'] += count( $batch_ids );
+		$state['synced']    += (int) ( $summary['synced'] ?? 0 );
+		$state['failed']    += (int) ( $summary['failed'] ?? 0 );
+		$state['skipped']   += (int) ( $summary['skipped'] ?? 0 );
+		$state['errors']    = array_values( array_unique( array_merge( (array) ( $state['errors'] ?? [] ), array_values( (array) ( $summary['errors'] ?? [] ) ) ) ) );
+
+		if ( empty( $state['remaining_ids'] ) ) {
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
+			return;
+		}
+
+		$this->set_auto_sync_state( $state );
+		$this->schedule_next_auto_sync_batch( $token, self::AUTO_SYNC_BATCH_DELAY );
+	}
+
+	private function select_auto_sync_batch_ids( array $attachment_ids ): array {
+		$chunk       = [];
+		$bytes       = 0;
+		$items       = $this->repository->find_by_ids( $attachment_ids );
+		$items_by_id = [];
+
+		foreach ( $items as $item ) {
+			$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+			if ( 0 !== $attachment_id ) {
+				$items_by_id[ $attachment_id ] = $item;
+			}
+		}
+
+		foreach ( $attachment_ids as $attachment_id ) {
+			$attachment_id = (int) $attachment_id;
+			if ( 0 === $attachment_id ) {
+				continue;
+			}
+
+			$item      = isset( $items_by_id[ $attachment_id ] ) && is_array( $items_by_id[ $attachment_id ] ) ? $items_by_id[ $attachment_id ] : [];
+			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
+			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
+
+			if (
+				! empty( $chunk )
+				&& (
+					count( $chunk ) >= self::AUTO_SYNC_BATCH_SIZE
+					|| ( $bytes + $file_size ) > self::AUTO_SYNC_BATCH_BYTES
+				)
+			) {
+				break;
+			}
+
+			$chunk[] = $attachment_id;
+			$bytes  += max( 0, $file_size );
+		}
+
+		return $chunk;
+	}
+
+	private function schedule_next_auto_sync_batch( string $token, int $delay ): void {
+		$token = sanitize_key( $token );
+		if ( '' === $token ) {
+			return;
+		}
+
+		if ( false !== wp_next_scheduled( self::AUTO_SYNC_BATCH_HOOK, [ $token ] ) ) {
+			return;
+		}
+
+		wp_schedule_single_event( time() + max( 1, $delay ), self::AUTO_SYNC_BATCH_HOOK, [ $token ] );
 	}
 
 	private function queue_debounced_attachment_metadata_sync( int $attachment_id, array $metadata ): bool {

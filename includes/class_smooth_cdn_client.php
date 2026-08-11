@@ -15,9 +15,10 @@ class Smooth_CDN_Client {
 	private const CDN_UPLOAD_HOST = 'api.smoothbundle.com';
 	private const PUBLIC_CDN_HOST = 'cdn.smoothbundle.com';
 	private const BULK_UPLOAD_CHUNK_SIZE = 3;
-	private const BULK_UPLOAD_CHUNK_BYTES = 5000000;
+	private const BULK_UPLOAD_CHUNK_BYTES = 100000000;
+	private const MAX_UPLOAD_PARALLEL_REQUESTS = 3;
 	private const VARIANT_UPLOAD_CHUNK_SIZE = 10;
-	private const VARIANT_UPLOAD_CHUNK_BYTES = 2500000;
+	private const VARIANT_UPLOAD_CHUNK_BYTES = 100000000;
 	private const MAX_SYNC_UPLOAD_SECONDS = 45;
 	private const BULK_DELETE_CHUNK_SIZE = 10;
 	private const STATUS_CACHE_TTL = 600;
@@ -1420,9 +1421,10 @@ class Smooth_CDN_Client {
 			$families       = $this->group_media_upload_assets_by_root( $path_assets );
 			$chunks         = $this->chunk_media_upload_families_by_original_size( array_values( $families ), self::BULK_UPLOAD_CHUNK_SIZE, self::BULK_UPLOAD_CHUNK_BYTES );
 
+			$pending_family_requests = [];
 			foreach ( $chunks as $chunk_families ) {
-				$original_assets = [];
-				$variant_assets  = [];
+				$families_to_upload = [];
+				$chunk_assets       = [];
 
 				foreach ( $chunk_families as $family ) {
 					if ( ! is_array( $family ) ) {
@@ -1452,59 +1454,40 @@ class Smooth_CDN_Client {
 						continue;
 					}
 
-					$original_assets[] = $original_asset;
-					$variant_assets    = array_merge( $variant_assets, $family_variants );
+					$families_to_upload[] = [
+						'original' => $original_asset,
+						'variants' => $family_variants,
+					];
+					$chunk_assets[] = $original_asset;
+					foreach ( $family_variants as $family_variant ) {
+						if ( is_array( $family_variant ) ) {
+							$chunk_assets[] = $family_variant;
+						}
+					}
 				}
 
 				if ( $this->upload_time_budget_exceeded( $started_at ) ) {
-					$results = array_replace( $results, $this->build_upload_time_budget_results( $original_assets ) );
+					$results = array_replace( $results, $this->build_upload_time_budget_results( $chunk_assets ) );
 					continue;
 				}
 
-				$original_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $original_assets, $headers );
-				$results          = array_replace( $results, $original_results );
+				if ( ! empty( $families_to_upload ) ) {
+					$prepared_request = $this->build_prepared_media_asset_families_upload_request( $project_id, $path, $path_protected, $families_to_upload, $headers );
+					$results          = array_replace( $results, isset( $prepared_request['results'] ) && is_array( $prepared_request['results'] ) ? $prepared_request['results'] : [] );
 
-				$variants_to_upload = [];
-				foreach ( $variant_assets as $variant_asset ) {
-					if ( ! is_array( $variant_asset ) ) {
-						continue;
+					if ( ! empty( $prepared_request['request'] ) && ! empty( $prepared_request['assets'] ) ) {
+						$pending_family_requests[] = $prepared_request;
 					}
 
-					$variant_key      = trim( (string) ( $variant_asset['id'] ?? '' ) );
-					$parent_asset_key = trim( (string) ( $variant_asset['parent_asset_key'] ?? '' ) );
-					$parent_result    = '' !== $parent_asset_key && isset( $results[ $parent_asset_key ] ) && is_array( $results[ $parent_asset_key ] )
-						? $results[ $parent_asset_key ]
-						: [];
-					$parent_asset_id  = trim( (string) ( $parent_result['data']['asset_id'] ?? '' ) );
-
-					if ( '' === $parent_asset_id ) {
-						if ( '' !== $variant_key ) {
-							$results[ $variant_key ] = [
-								'success' => false,
-								'message' => __( 'Original media asset failed to upload, so size variants were skipped.', 'smooth-cdn-connector' ),
-							];
-						}
-
-						continue;
+					if ( count( $pending_family_requests ) >= self::MAX_UPLOAD_PARALLEL_REQUESTS ) {
+						$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_family_requests ) );
+						$pending_family_requests = [];
 					}
-
-					$variant_asset['parent_asset_id'] = $parent_asset_id;
-					$variants_to_upload[]             = $variant_asset;
 				}
+			}
 
-				if ( empty( $variants_to_upload ) ) {
-					continue;
-				}
-
-				foreach ( $this->chunk_upload_assets_by_size( $variants_to_upload, self::VARIANT_UPLOAD_CHUNK_SIZE, self::VARIANT_UPLOAD_CHUNK_BYTES ) as $variant_upload_chunk ) {
-					if ( $this->upload_time_budget_exceeded( $started_at ) ) {
-						$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
-						continue;
-					}
-
-					$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variant_upload_chunk, $headers );
-					$results         = array_replace( $results, $variant_results );
-				}
+			if ( ! empty( $pending_family_requests ) ) {
+				$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_family_requests ) );
 			}
 		}
 
@@ -1599,14 +1582,28 @@ class Smooth_CDN_Client {
 			$path_protected = ! empty( $group['protected'] );
 			$path_assets    = isset( $group['assets'] ) && is_array( $group['assets'] ) ? $group['assets'] : [];
 
+			$pending_variant_requests = [];
 			foreach ( $this->chunk_upload_assets_by_size( $path_assets, self::VARIANT_UPLOAD_CHUNK_SIZE, self::VARIANT_UPLOAD_CHUNK_BYTES ) as $variant_upload_chunk ) {
 				if ( $this->upload_time_budget_exceeded( $started_at ) ) {
 					$results = array_replace( $results, $this->build_upload_time_budget_results( $variant_upload_chunk ) );
 					continue;
 				}
 
-				$variant_results = $this->upload_media_assets_request_chunk( $project_id, $path, $path_protected, $variant_upload_chunk, $headers );
-				$results         = array_replace( $results, $variant_results );
+				$prepared_request = $this->build_prepared_media_assets_upload_request( $project_id, $path, $path_protected, $variant_upload_chunk, $headers );
+				$results          = array_replace( $results, isset( $prepared_request['results'] ) && is_array( $prepared_request['results'] ) ? $prepared_request['results'] : [] );
+
+				if ( ! empty( $prepared_request['request'] ) && ! empty( $prepared_request['assets'] ) ) {
+					$pending_variant_requests[] = $prepared_request;
+				}
+
+				if ( count( $pending_variant_requests ) >= self::MAX_UPLOAD_PARALLEL_REQUESTS ) {
+					$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_variant_requests ) );
+					$pending_variant_requests = [];
+				}
+			}
+
+			if ( ! empty( $pending_variant_requests ) ) {
+				$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_variant_requests ) );
 			}
 		}
 
@@ -1809,6 +1806,145 @@ class Smooth_CDN_Client {
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$body = (string) wp_remote_retrieve_body( $response );
+		$data = json_decode( $body, true );
+		$data = is_array( $data ) ? $data : [];
+
+		if ( $code < 200 || $code >= 300 ) {
+			return [
+				'success' => false,
+				'message' => $this->extract_http_error_message_from_payload( $data, __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ) ),
+				'code'    => $code,
+				'data'    => $data,
+				'details' => $this->response_body_snippet( $body ),
+			];
+		}
+
+		return [
+			'success' => true,
+			'code'    => $code,
+			'data'    => $data,
+		];
+	}
+
+	private function request_multipart_multiple( array $requests ): array {
+		if ( count( $requests ) <= 1 ) {
+			$responses = [];
+			foreach ( $requests as $request_key => $request ) {
+				if ( ! is_array( $request ) ) {
+					continue;
+				}
+
+				$responses[ $request_key ] = $this->request_multipart(
+					(string) ( $request['method'] ?? 'POST' ),
+					(string) ( $request['url'] ?? self::CDN_UPLOAD_URL ),
+					isset( $request['fields'] ) && is_array( $request['fields'] ) ? $request['fields'] : [],
+					isset( $request['headers'] ) && is_array( $request['headers'] ) ? $request['headers'] : []
+				);
+			}
+
+			return $responses;
+		}
+
+		$requests_class = class_exists( '\WpOrg\Requests\Requests' )
+			? '\WpOrg\Requests\Requests'
+			: ( class_exists( '\Requests' ) ? '\Requests' : '' );
+
+		if ( '' === $requests_class ) {
+			return $this->request_multipart_multiple_sequential( $requests );
+		}
+
+		$prepared_requests = [];
+		foreach ( $requests as $request_key => $request ) {
+			if ( ! is_array( $request ) ) {
+				continue;
+			}
+
+			$payload = $this->build_multipart_request_payload(
+				isset( $request['fields'] ) && is_array( $request['fields'] ) ? $request['fields'] : [],
+				isset( $request['headers'] ) && is_array( $request['headers'] ) ? $request['headers'] : []
+			);
+
+			$prepared_requests[ $request_key ] = [
+				'url'     => (string) ( $request['url'] ?? self::CDN_UPLOAD_URL ),
+				'headers' => (array) ( $payload['headers'] ?? [] ),
+				'data'    => (string) ( $payload['body'] ?? '' ),
+				'type'    => strtoupper( (string) ( $request['method'] ?? 'POST' ) ),
+				'options' => [
+					'timeout' => 30,
+				],
+			];
+		}
+
+		if ( empty( $prepared_requests ) ) {
+			return [];
+		}
+
+		try {
+			$raw_responses = $requests_class::request_multiple( $prepared_requests );
+		} catch ( \Throwable $e ) {
+			return $this->request_multipart_multiple_sequential( $requests );
+		}
+
+		$responses = [];
+		foreach ( $prepared_requests as $request_key => $request ) {
+			$responses[ $request_key ] = $this->normalize_requests_multipart_response( $raw_responses[ $request_key ] ?? null );
+		}
+
+		return $responses;
+	}
+
+	private function request_multipart_multiple_sequential( array $requests ): array {
+		$responses = [];
+
+		foreach ( $requests as $request_key => $request ) {
+			if ( ! is_array( $request ) ) {
+				continue;
+			}
+
+			$responses[ $request_key ] = $this->request_multipart(
+				(string) ( $request['method'] ?? 'POST' ),
+				(string) ( $request['url'] ?? self::CDN_UPLOAD_URL ),
+				isset( $request['fields'] ) && is_array( $request['fields'] ) ? $request['fields'] : [],
+				isset( $request['headers'] ) && is_array( $request['headers'] ) ? $request['headers'] : []
+			);
+		}
+
+		return $responses;
+	}
+
+	private function normalize_requests_multipart_response( $response ): array {
+		if ( $response instanceof WP_Error ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'data'    => [],
+				'details' => $response->get_error_message(),
+			];
+		}
+
+		if ( $response instanceof \Throwable ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'data'    => [],
+				'details' => $response->getMessage(),
+			];
+		}
+
+		if ( ! is_object( $response ) ) {
+			return [
+				'success' => false,
+				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
+				'code'    => 0,
+				'data'    => [],
+				'details' => __( 'Upload response was empty.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$code = isset( $response->status_code ) ? (int) $response->status_code : 0;
+		$body = isset( $response->body ) ? (string) $response->body : '';
 		$data = json_decode( $body, true );
 		$data = is_array( $data ) ? $data : [];
 
@@ -2417,6 +2553,68 @@ class Smooth_CDN_Client {
 		return $fields;
 	}
 
+	private function build_bulk_media_upload_family_fields( string $project_id, string $path, bool $protected, array $families ): array {
+		$fields = [
+			[
+				'name'     => 'projectId',
+				'contents' => $project_id,
+			],
+			[
+				'name'     => 'path',
+				'contents' => $path,
+			],
+			[
+				'name'     => 'protected',
+				'contents' => $protected ? '1' : '0',
+			],
+			[
+				'name'     => 'force',
+				'contents' => '0',
+			],
+			[
+				'name'     => 'skipVariants',
+				'contents' => '1',
+			],
+		];
+
+		$asset_index = 0;
+		foreach ( $families as $family ) {
+			if ( ! is_array( $family ) ) {
+				continue;
+			}
+
+			$original = isset( $family['original'] ) && is_array( $family['original'] ) ? $family['original'] : [];
+			if ( empty( $original ) ) {
+				continue;
+			}
+
+			$fields[] = [
+				'name'     => 'assets',
+				'filename' => (string) ( $original['filename'] ?? 'asset.bin' ),
+				'type'     => (string) ( $original['mime_type'] ?? 'application/octet-stream' ),
+				'contents' => (string) ( $original['contents'] ?? '' ),
+			];
+
+			$variants = isset( $family['variants'] ) && is_array( $family['variants'] ) ? $family['variants'] : [];
+			foreach ( $variants as $variant ) {
+				if ( ! is_array( $variant ) ) {
+					continue;
+				}
+
+				$fields[] = [
+					'name'     => 'variants[' . $asset_index . ']',
+					'filename' => (string) ( $variant['filename'] ?? 'variant.bin' ),
+					'type'     => (string) ( $variant['mime_type'] ?? 'application/octet-stream' ),
+					'contents' => (string) ( $variant['contents'] ?? '' ),
+				];
+			}
+
+			++$asset_index;
+		}
+
+		return $fields;
+	}
+
 	private function group_media_upload_assets_by_root( array $assets ): array {
 		$families = [];
 
@@ -2465,9 +2663,7 @@ class Smooth_CDN_Client {
 				continue;
 			}
 
-			$original  = isset( $family['original'] ) && is_array( $family['original'] ) ? $family['original'] : [];
-			$file_path = isset( $original['file_path'] ) ? trim( (string) $original['file_path'] ) : '';
-			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : 0;
+			$file_size = $this->count_media_upload_family_bytes( $family );
 
 			if (
 				! empty( $current_chunk )
@@ -2490,6 +2686,33 @@ class Smooth_CDN_Client {
 		}
 
 		return $chunks;
+	}
+
+	private function count_media_upload_family_bytes( array $family ): int {
+		$bytes  = 0;
+		$assets = [];
+
+		if ( isset( $family['original'] ) && is_array( $family['original'] ) ) {
+			$assets[] = $family['original'];
+		}
+
+		$variants = isset( $family['variants'] ) && is_array( $family['variants'] ) ? $family['variants'] : [];
+		foreach ( $variants as $variant ) {
+			if ( is_array( $variant ) ) {
+				$assets[] = $variant;
+			}
+		}
+
+		foreach ( $assets as $asset ) {
+			$file_path = isset( $asset['file_path'] ) ? trim( (string) $asset['file_path'] ) : '';
+			if ( '' === $file_path || ! is_file( $file_path ) ) {
+				continue;
+			}
+
+			$bytes += max( 0, (int) filesize( $file_path ) );
+		}
+
+		return $bytes;
 	}
 
 	private function chunk_upload_assets_by_size( array $assets, int $max_items, int $max_bytes ): array {
@@ -2531,17 +2754,137 @@ class Smooth_CDN_Client {
 	}
 
 	private function upload_media_assets_request_chunk( string $project_id, string $path, bool $protected, array $assets, array $headers ): array {
-		$prepared_chunk = $this->prepare_media_upload_chunk( $assets );
-		if ( empty( $prepared_chunk['assets'] ) ) {
-			return isset( $prepared_chunk['results'] ) && is_array( $prepared_chunk['results'] ) ? $prepared_chunk['results'] : [];
+		$prepared_request = $this->build_prepared_media_assets_upload_request( $project_id, $path, $protected, $assets, $headers );
+		$results          = isset( $prepared_request['results'] ) && is_array( $prepared_request['results'] ) ? $prepared_request['results'] : [];
+
+		if ( empty( $prepared_request['request'] ) || empty( $prepared_request['assets'] ) ) {
+			return $results;
 		}
 
-		$results  = isset( $prepared_chunk['results'] ) && is_array( $prepared_chunk['results'] ) ? $prepared_chunk['results'] : [];
-		$fields   = $this->build_bulk_media_upload_fields( $project_id, $path, $protected, $prepared_chunk['assets'] );
-		$response = $this->request_multipart( 'POST', self::CDN_UPLOAD_URL, $fields, $headers );
+		$response = $this->request_multipart(
+			(string) ( $prepared_request['request']['method'] ?? 'POST' ),
+			(string) ( $prepared_request['request']['url'] ?? self::CDN_UPLOAD_URL ),
+			isset( $prepared_request['request']['fields'] ) && is_array( $prepared_request['request']['fields'] ) ? $prepared_request['request']['fields'] : [],
+			isset( $prepared_request['request']['headers'] ) && is_array( $prepared_request['request']['headers'] ) ? $prepared_request['request']['headers'] : []
+		);
+
+		return array_replace( $results, $this->finalize_prepared_media_upload_request( $prepared_request, $response ) );
+	}
+
+	private function upload_media_asset_families_request_chunk( string $project_id, string $path, bool $protected, array $families, array $headers ): array {
+		$prepared_request = $this->build_prepared_media_asset_families_upload_request( $project_id, $path, $protected, $families, $headers );
+		$results          = isset( $prepared_request['results'] ) && is_array( $prepared_request['results'] ) ? $prepared_request['results'] : [];
+
+		if ( empty( $prepared_request['request'] ) || empty( $prepared_request['assets'] ) ) {
+			return $results;
+		}
+
+		$response = $this->request_multipart(
+			(string) ( $prepared_request['request']['method'] ?? 'POST' ),
+			(string) ( $prepared_request['request']['url'] ?? self::CDN_UPLOAD_URL ),
+			isset( $prepared_request['request']['fields'] ) && is_array( $prepared_request['request']['fields'] ) ? $prepared_request['request']['fields'] : [],
+			isset( $prepared_request['request']['headers'] ) && is_array( $prepared_request['request']['headers'] ) ? $prepared_request['request']['headers'] : []
+		);
+
+		return array_replace( $results, $this->finalize_prepared_media_upload_request( $prepared_request, $response ) );
+	}
+
+	private function build_prepared_media_assets_upload_request( string $project_id, string $path, bool $protected, array $assets, array $headers ): array {
+		$prepared_chunk = $this->prepare_media_upload_chunk( $assets );
+		$results        = isset( $prepared_chunk['results'] ) && is_array( $prepared_chunk['results'] ) ? $prepared_chunk['results'] : [];
+		$prepared_assets = isset( $prepared_chunk['assets'] ) && is_array( $prepared_chunk['assets'] ) ? $prepared_chunk['assets'] : [];
+
+		if ( empty( $prepared_assets ) ) {
+			return [
+				'results' => $results,
+				'assets'  => [],
+				'request' => [],
+				'path'    => $path,
+			];
+		}
+
+		return [
+			'results' => $results,
+			'assets'  => $prepared_assets,
+			'request' => [
+				'method'  => 'POST',
+				'url'     => self::CDN_UPLOAD_URL,
+				'fields'  => $this->build_bulk_media_upload_fields( $project_id, $path, $protected, $prepared_assets ),
+				'headers' => $headers,
+			],
+			'path'    => $path,
+		];
+	}
+
+	private function build_prepared_media_asset_families_upload_request( string $project_id, string $path, bool $protected, array $families, array $headers ): array {
+		$prepared_families = [];
+		$prepared_assets   = [];
+		$results           = [];
+
+		foreach ( $families as $family ) {
+			if ( ! is_array( $family ) ) {
+				continue;
+			}
+
+			$original = isset( $family['original'] ) && is_array( $family['original'] ) ? $family['original'] : [];
+			if ( empty( $original ) ) {
+				continue;
+			}
+
+			$prepared_original = $this->prepare_media_upload_chunk( [ $original ] );
+			$results           = array_replace( $results, isset( $prepared_original['results'] ) && is_array( $prepared_original['results'] ) ? $prepared_original['results'] : [] );
+			$original_assets   = isset( $prepared_original['assets'] ) && is_array( $prepared_original['assets'] ) ? $prepared_original['assets'] : [];
+			$original_asset    = ! empty( $original_assets[0] ) && is_array( $original_assets[0] ) ? $original_assets[0] : null;
+			if ( ! is_array( $original_asset ) ) {
+				continue;
+			}
+
+			$variants         = isset( $family['variants'] ) && is_array( $family['variants'] ) ? $family['variants'] : [];
+			$prepared_variant = $this->prepare_media_upload_chunk( $variants );
+			$results          = array_replace( $results, isset( $prepared_variant['results'] ) && is_array( $prepared_variant['results'] ) ? $prepared_variant['results'] : [] );
+			$variant_assets   = isset( $prepared_variant['assets'] ) && is_array( $prepared_variant['assets'] ) ? $prepared_variant['assets'] : [];
+
+			$prepared_families[] = [
+				'original' => $original_asset,
+				'variants' => $variant_assets,
+			];
+			$prepared_assets[] = $original_asset;
+			foreach ( $variant_assets as $variant_asset ) {
+				if ( is_array( $variant_asset ) ) {
+					$prepared_assets[] = $variant_asset;
+				}
+			}
+		}
+
+		if ( empty( $prepared_families ) || empty( $prepared_assets ) ) {
+			return [
+				'results' => $results,
+				'assets'  => [],
+				'request' => [],
+				'path'    => $path,
+			];
+		}
+
+		return [
+			'results' => $results,
+			'assets'  => $prepared_assets,
+			'request' => [
+				'method'  => 'POST',
+				'url'     => self::CDN_UPLOAD_URL,
+				'fields'  => $this->build_bulk_media_upload_family_fields( $project_id, $path, $protected, $prepared_families ),
+				'headers' => $headers,
+			],
+			'path'    => $path,
+		];
+	}
+
+	private function finalize_prepared_media_upload_request( array $prepared_request, array $response ): array {
+		$prepared_assets = isset( $prepared_request['assets'] ) && is_array( $prepared_request['assets'] ) ? $prepared_request['assets'] : [];
+		$path            = isset( $prepared_request['path'] ) ? (string) $prepared_request['path'] : '/';
+		$results         = [];
 
 		if ( empty( $response['success'] ) ) {
-			foreach ( $prepared_chunk['assets'] as $chunk_asset ) {
+			foreach ( $prepared_assets as $chunk_asset ) {
 				$asset_key = (string) ( $chunk_asset['id'] ?? '' );
 				if ( '' === $asset_key ) {
 					continue;
@@ -2558,10 +2901,10 @@ class Smooth_CDN_Client {
 		}
 
 		$payload             = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
-		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_chunk['assets'] );
-		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_chunk['assets'] );
+		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_assets );
+		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_assets );
 
-		foreach ( $prepared_chunk['assets'] as $chunk_asset ) {
+		foreach ( $prepared_assets as $chunk_asset ) {
 			$asset_key = (string) ( $chunk_asset['id'] ?? '' );
 			if ( '' === $asset_key ) {
 				continue;
@@ -2589,6 +2932,47 @@ class Smooth_CDN_Client {
 					'public_url' => $this->build_public_asset_url( $path, (string) ( $chunk_asset['filename'] ?? '' ) ),
 				],
 			];
+		}
+
+		return $results;
+	}
+
+	private function execute_prepared_media_upload_requests( array $prepared_requests ): array {
+		$requests = [];
+		$contexts = [];
+		$results  = [];
+
+		foreach ( $prepared_requests as $index => $prepared_request ) {
+			if ( ! is_array( $prepared_request ) ) {
+				continue;
+			}
+
+			$results = array_replace( $results, isset( $prepared_request['results'] ) && is_array( $prepared_request['results'] ) ? $prepared_request['results'] : [] );
+
+			if ( empty( $prepared_request['request'] ) || empty( $prepared_request['assets'] ) ) {
+				continue;
+			}
+
+			$requests[ $index ] = $prepared_request['request'];
+			$contexts[ $index ] = $prepared_request;
+		}
+
+		if ( empty( $requests ) ) {
+			return $results;
+		}
+
+		$responses = $this->request_multipart_multiple( $requests );
+
+		foreach ( $contexts as $index => $prepared_request ) {
+			$response = isset( $responses[ $index ] ) && is_array( $responses[ $index ] )
+				? $responses[ $index ]
+				: [
+					'success' => false,
+					'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
+					'details' => __( 'Upload response was missing.', 'smooth-cdn-connector' ),
+				];
+
+			$results = array_replace( $results, $this->finalize_prepared_media_upload_request( $prepared_request, $response ) );
 		}
 
 		return $results;
@@ -2798,6 +3182,7 @@ class Smooth_CDN_Client {
 			foreach ( $payload as $row ) {
 				if ( is_array( $row ) ) {
 					$rows[] = $row;
+					$rows   = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $row ) );
 				} elseif ( is_scalar( $row ) && '' !== trim( (string) $row ) ) {
 					$rows[] = [
 						'id' => trim( (string) $row ),
@@ -2817,6 +3202,7 @@ class Smooth_CDN_Client {
 				foreach ( $value as $row ) {
 					if ( is_array( $row ) ) {
 						$rows[] = $row;
+						$rows   = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $row ) );
 					} elseif ( is_scalar( $row ) && '' !== trim( (string) $row ) ) {
 						$rows[] = [
 							'id' => trim( (string) $row ),
@@ -2852,8 +3238,35 @@ class Smooth_CDN_Client {
 			$rows[] = $payload['asset'];
 		}
 
+		$rows = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $payload ) );
+
 		if ( empty( $rows ) && '' !== $this->extract_asset_id_from_upload_payload( $payload ) ) {
 			$rows[] = $payload;
+		}
+
+		return $rows;
+	}
+
+	private function extract_nested_bulk_upload_variant_rows( array $payload ): array {
+		$rows = [];
+
+		foreach ( [ 'variants', 'variantAssets', 'variant_assets', 'children', 'childAssets', 'child_assets' ] as $key ) {
+			if ( ! isset( $payload[ $key ] ) || ! is_array( $payload[ $key ] ) ) {
+				continue;
+			}
+
+			foreach ( $payload[ $key ] as $value ) {
+				if ( is_array( $value ) ) {
+					$rows[] = $value;
+					$rows   = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $value ) );
+				}
+			}
+		}
+
+		foreach ( [ 'asset', 'response', 'data' ] as $key ) {
+			if ( isset( $payload[ $key ] ) && is_array( $payload[ $key ] ) ) {
+				$rows = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $payload[ $key ] ) );
+			}
 		}
 
 		return $rows;

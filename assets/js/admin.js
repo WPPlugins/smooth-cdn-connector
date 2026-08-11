@@ -757,7 +757,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.redirectUrl) {
           window.setTimeout(() => {
             window.location.href = String(data.redirectUrl);
-          }, 800);
+          }, 2000);
         }
         return;
       }
