@@ -10,7 +10,7 @@
  * License:             GPL v2 or later
  * Text Domain:         smooth-cdn-connector
  *
- * Version:             1.4.3
+ * Version:             1.4.4
  */
 
 namespace SmoothCDN\CDNConnector;

@@ -1,45 +1,43 @@
 === Smooth CDN Connector ===
 Contributors: smoothcdn
-Tags: cdn, media, assets, performance
+Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.0.3
 Requires PHP: 7.4
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
 
 == Description ==
-Smooth CDN Connector connects WordPress media and selected site assets with Smooth Bundle, so you can deliver files through a managed CDN workflow while editors keep using WordPress as usual.
+Smooth CDN Connector lets you sync, optimize, offload, and deliver WordPress Media Library assets through Smooth Bundle CDN without changing how editors use WordPress.
 
-Use it when your WordPress site has a growing media library, repeated file traffic, client assets, downloadable files, or media that should be easier to manage, deliver, protect, and clean up.
+Keep working with the standard Media Library while selected images, downloads, generated image sizes, and supported site assets are synced to Smooth Bundle and served through CDN URLs.
 
-From wp-admin, you can choose which files should sync to Smooth Bundle, serve synced files through CDN URLs, offload media from local storage, restore files when needed, and manage protected access for selected assets.
+Use it to reduce local media storage, improve asset delivery, manage protected files, restore offloaded assets when needed, and keep better control over media used across your WordPress site.
 
 The plugin is focused on real WordPress files and assets: uploads, generated image sizes, selected Media Library files, and supported JS/CSS assets from active themes and plugins.
 
 For REST API acceleration, use Smooth API Accelerator instead.
 
 == Useful for ==
-* WordPress sites with growing media libraries
-* Agencies and developers managing client websites
-* Content-heavy sites that want a cleaner asset delivery workflow
-* Projects that need CDN delivery without rebuilding the site
-* Sites that want to offload selected media from local WordPress storage
-* Teams that need protected delivery for selected files
-* WordPress installations that want better control over synced and unused assets
+* WordPress sites with large or growing Media Libraries
+* Agencies managing media-heavy client websites
+* Sites that want to offload selected media from local hosting
+* Projects that need CDN delivery without changing the existing WordPress workflow
+* Sites that need protected delivery for selected files
 
 == Features ==
 * CDN delivery for selected WordPress media and site assets
-* Media Library based asset management directly in wp-admin
+* Media offload with restore support
+* Automatic URL rewriting for synced media and supported site assets
 * Support for uploaded media files and generated image sizes
-* Support for selected JS/CSS assets from active themes and plugins
 * Manual and scheduled sync
 * Automatic re-sync when attachments change
-* URL rewriting for synced media and supported site assets
-* Media offload with restore support
 * Protected asset delivery with access management
 * Unused assets view based on synced assets cross-checked against Smooth Bundle usage logs
+* Support for selected JS/CSS assets from active themes and plugins
+* Media Library based asset management directly in wp-admin
 * Controlled rollout, so assets can stay disabled, sync only, use rewritten URLs, or be offloaded
 
 == External services ==
@@ -58,6 +56,9 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.4.4 =
+* Maintenance update.
 
 = 1.4.3 =
 * Improved media upload speed.
@@ -130,6 +131,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.4.4 =
+Maintenance update.
 
 = 1.4.3 =
 Improves upload speed.
