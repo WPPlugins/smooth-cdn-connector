@@ -124,16 +124,14 @@ class Admin {
 				[ $this, 'render_unused_assets_page' ]
 			);
 
-			if ( ! $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
-				add_submenu_page(
-					'smooth-cdn-connector',
-					__( 'Restore assets from CDN', 'smooth-cdn-connector' ),
-					__( 'Restore assets', 'smooth-cdn-connector' ),
-					'manage_options',
-					'smooth-cdn-connector--restore-assets',
-					[ $this, 'render_restore_assets_page' ]
-				);
-			}
+			add_submenu_page(
+				'smooth-cdn-connector',
+				__( 'Restore assets from CDN', 'smooth-cdn-connector' ),
+				__( 'Restore assets', 'smooth-cdn-connector' ),
+				'manage_options',
+				'smooth-cdn-connector--restore-assets',
+				[ $this, 'render_restore_assets_page' ]
+			);
 
 			add_submenu_page(
 				'smooth-cdn-connector',
@@ -780,16 +778,10 @@ class Admin {
 	}
 
 	public function render_restore_assets_page(): void {
-		if ( $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
-			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
-			exit;
-		}
-
 		$response = $this->client->get_project_assets();
-		$assets   = ! empty( $response['success'] ) && isset( $response['data'] ) && is_array( $response['data'] )
-			? $this->get_orphaned_cdn_media_assets( $response['data'] )
+		$assets   = ! empty( $response['success'] )
+			? $this->get_orphaned_cdn_media_assets( $this->normalize_project_assets_payload( $response['data'] ?? [] ) )
 			: [];
-		$assets = $this->filter_restore_assets_by_last_sync_cutoff( $assets );
 		?>
 		<div class="wrap">
 			<?php $this->render_flash(); ?>
@@ -2843,15 +2835,9 @@ class Admin {
 	public function handle_restore_cdn_asset(): void {
 		$this->assert_admin_request( 'smoothcc_restore_cdn_asset_action' );
 
-		if ( $this->settings->get_bool( 'delete_cdn_assets_with_media_items', false ) ) {
-			$this->flash( 'error', __( 'Restore from CDN is available only when automatic CDN deletion is disabled.', 'smooth-cdn-connector' ) );
-			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--assets' ) );
-			exit;
-		}
-
 		$asset_id = $this->read_post_text_param( 'asset_id' );
 		$response = $this->client->get_project_assets();
-		$assets   = ! empty( $response['success'] ) && isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
+		$assets   = ! empty( $response['success'] ) ? $this->normalize_project_assets_payload( $response['data'] ?? [] ) : [];
 		$asset    = $this->find_cdn_asset_by_id( $assets, $asset_id );
 
 		if ( ! is_array( $asset ) || ! $this->is_orphaned_cdn_media_asset( $asset ) ) {
@@ -3006,7 +2992,7 @@ class Admin {
 	}
 
 	public function maybe_handle_media_bulk_action(): void {
-		if ( ! is_admin() || ! current_user_can( 'manage_options' ) ) {
+		if ( wp_doing_ajax() || ! is_admin() || ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
 
@@ -4531,20 +4517,22 @@ class Admin {
 		);
 	}
 
-	private function filter_restore_assets_by_last_sync_cutoff( array $assets ): array {
-		$cutoff = $this->resolve_last_sync_cutoff();
-		$cutoff_timestamp = $this->parse_datetime_timestamp( $cutoff, 'wp' );
-		if ( '' === $cutoff || $cutoff_timestamp <= 0 ) {
+	private function normalize_project_assets_payload( $payload ): array {
+		if ( ! is_array( $payload ) ) {
 			return [];
+		}
+
+		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
+			$payload = $payload['data'];
+		} elseif ( isset( $payload['assets'] ) && is_array( $payload['assets'] ) ) {
+			$payload = $payload['assets'];
 		}
 
 		return array_values(
 			array_filter(
-				$assets,
-				function ( array $asset ) use ( $cutoff_timestamp ): bool {
-					$asset_timestamp = $this->resolve_cdn_asset_activity_timestamp( $asset );
-
-					return $asset_timestamp > 0 && $asset_timestamp <= ( $cutoff_timestamp - self::CDN_SYNC_CUTOFF_GRACE_SECONDS );
+				$payload,
+				static function ( $asset ): bool {
+					return is_array( $asset );
 				}
 			)
 		);
@@ -5025,7 +5013,24 @@ class Admin {
 			return '';
 		}
 
-		$uploads = wp_upload_dir();
+		$asset_path = wp_normalize_path( trim( (string) ( $asset['path'] ?? '' ) ) );
+		$asset_path = trim( preg_replace( '#/+#', '/', $asset_path ) ?: $asset_path, '/' );
+		$uploads    = wp_upload_dir();
+		$baseurl    = isset( $uploads['baseurl'] ) ? trim( (string) $uploads['baseurl'] ) : '';
+		$base_path  = '' !== $baseurl ? trim( (string) wp_parse_url( $baseurl, PHP_URL_PATH ), '/' ) : '';
+
+		if ( '' !== $asset_path ) {
+			if ( '' !== $base_path && ( $asset_path === $base_path || 0 === strpos( $asset_path . '/', $base_path . '/' ) ) ) {
+				$asset_path = trim( substr( $asset_path, strlen( $base_path ) ), '/' );
+			} elseif ( false !== strpos( $asset_path, 'wp-content/uploads/' ) ) {
+				$asset_path = trim( substr( $asset_path, strpos( $asset_path, 'wp-content/uploads/' ) + strlen( 'wp-content/uploads/' ) ), '/' );
+			}
+
+			if ( '' !== $asset_path ) {
+				return trim( $asset_path . '/' . $filename, '/' );
+			}
+		}
+
 		$subdir  = isset( $uploads['subdir'] ) ? trim( (string) $uploads['subdir'], '/' ) : '';
 		$basedir = isset( $uploads['basedir'] ) ? wp_normalize_path( (string) $uploads['basedir'] ) : '';
 		$dir     = '' !== $basedir ? wp_normalize_path( trailingslashit( $basedir ) . $subdir ) : '';

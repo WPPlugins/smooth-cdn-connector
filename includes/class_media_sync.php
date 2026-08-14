@@ -200,6 +200,10 @@ class Media_Sync {
 			return $image;
 		}
 
+		if ( ! $this->settings->is_connected() ) {
+			return $image;
+		}
+
 		$item = $this->repository->find( $attachment_id );
 		if ( ! $this->is_admin_protected_media_item( $item ) ) {
 			if ( ! $this->should_rewrite_urls() || $this->suspend_url_rewrite || ! $this->is_rewriteable_asset_item( $item ) || ! wp_attachment_is_image( $attachment_id ) || ! is_array( $image ) || empty( $image[0] ) || ! is_string( $image[0] ) ) {
@@ -229,6 +233,10 @@ class Media_Sync {
 
 	public function filter_admin_attachment_response( array $response, \WP_Post $attachment, array $meta ): array {
 		if ( ! is_admin() || empty( $attachment->ID ) ) {
+			return $response;
+		}
+
+		if ( ! $this->settings->is_connected() ) {
 			return $response;
 		}
 
@@ -312,20 +320,48 @@ class Media_Sync {
 			return $actions;
 		}
 
-		$item = $this->repository->find( (int) $post->ID );
-		if ( ! is_array( $item ) || empty( $item['is_protected'] ) ) {
+		if ( ! $this->settings->is_connected() ) {
 			return $actions;
 		}
 
-		if ( 'uploaded' !== $this->resolve_existing_sync_status( $item ) ) {
+		$item = $this->repository->find( (int) $post->ID );
+		if ( ! $this->is_rewriteable_asset_item( $item ) ) {
 			return $actions;
 		}
+
+		$public_url = $this->resolve_asset_public_url( $item );
+		if ( '' === $public_url ) {
+			return $actions;
+		}
+
+		$url = $public_url;
+		if ( $this->is_admin_protected_media_item( $item ) ) {
+			$url = add_query_arg(
+				[
+					'action'        => 'smoothcc_open_protected_asset',
+					'attachment_id' => (int) $post->ID,
+					'asset_url'     => $public_url,
+				],
+				admin_url( 'admin-post.php' )
+			);
+			$url = wp_nonce_url( $url, 'smoothcc_open_protected_asset_action', 'smoothcc_nonce' );
+		}
+
+		$actions['download'] = sprintf(
+			'<a href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+			esc_url( $url ),
+			esc_html__( 'Show file in CDN', 'smooth-cdn-connector' )
+		);
 
 		return $actions;
 	}
 
 	public function filter_attachment_image_attributes( array $attr, $attachment, $size ): array {
 		if ( ! is_object( $attachment ) || empty( $attachment->ID ) ) {
+			return $attr;
+		}
+
+		if ( ! $this->settings->is_connected() ) {
 			return $attr;
 		}
 

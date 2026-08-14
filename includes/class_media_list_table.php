@@ -365,7 +365,7 @@ class Media_List_Table extends WP_List_Table {
 					$actions[] = sprintf(
 						'<a class="button button-small" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
 						esc_url( $public_url ),
-						esc_html__( 'Open', 'smooth-cdn-connector' )
+						esc_html__( 'Show file in CDN', 'smooth-cdn-connector' )
 					);
 				} else {
 					$actions[] = $this->render_protected_open_link( $attachment_id, $public_url );
@@ -409,7 +409,7 @@ class Media_List_Table extends WP_List_Table {
 					<li>
 						<code><?php echo esc_html( (string) ( $variant['label'] ?? '' ) ); ?></code>
 						<?php if ( empty( $item['is_protected'] ) ) : ?>
-							<a class="button button-small" href="<?php echo esc_url( (string) ( $variant['url'] ?? '' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open', 'smooth-cdn-connector' ); ?></a>
+							<a class="button button-small" href="<?php echo esc_url( (string) ( $variant['url'] ?? '' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Show file in CDN', 'smooth-cdn-connector' ); ?></a>
 						<?php else : ?>
 							<?php echo wp_kses( $this->render_protected_open_link( $attachment_id, (string) ( $variant['url'] ?? '' ) ), $this->allowed_protected_open_link_html() ); ?>
 						<?php endif; ?>
@@ -443,7 +443,7 @@ class Media_List_Table extends WP_List_Table {
 		return sprintf(
 			'<a class="button button-small" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
 			esc_url( $url ),
-			esc_html__( 'Open', 'smooth-cdn-connector' )
+			esc_html__( 'Show file in CDN', 'smooth-cdn-connector' )
 		);
 	}
 
