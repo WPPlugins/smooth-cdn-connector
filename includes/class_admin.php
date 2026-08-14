@@ -487,6 +487,13 @@ class Admin {
 				<?php $this->render_flash(); ?>
 				<?php $this->render_active_sync_banner(); ?>
 				<h1><?php esc_html_e( 'Assets', 'smooth-cdn-connector' ); ?></h1>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:8px 0 16px;">
+					<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
+					<input type="hidden" name="action" value="smoothcc_sync_media">
+					<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
+					<input type="hidden" name="async_sync" value="1">
+					<?php submit_button( __( 'Trigger assets sync', 'smooth-cdn-connector' ), 'primary small', '', false ); ?>
+				</form>
 				<?php if ( ! $has_codebase_assets ) : ?>
 					<div class="notice notice-info inline">
 						<p><?php esc_html_e( 'No codebase JS/CSS assets were detected in the active theme or active plugins during scan.', 'smooth-cdn-connector' ); ?></p>
@@ -534,16 +541,6 @@ class Admin {
 					<input type="hidden" name="page" value="smooth-cdn-connector--assets">
 					<?php wp_nonce_field( 'smoothcc_media_bulk_action', 'smoothcc_bulk_nonce' ); ?>
 					<?php $codebase_entries_table->display(); ?>
-				</form>
-			</div>
-
-			<div class="card" style="max-width:unset;">
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
-					<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
-					<input type="hidden" name="action" value="smoothcc_sync_media">
-					<input type="hidden" name="return_page" value="smooth-cdn-connector--assets">
-					<input type="hidden" name="async_sync" value="1">
-					<?php submit_button( __( 'Trigger assets sync', 'smooth-cdn-connector' ), 'primary', '', false ); ?>
 				</form>
 			</div>
 		</div>

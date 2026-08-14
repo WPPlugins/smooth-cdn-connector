@@ -2,9 +2,9 @@
 Contributors: smoothcdn
 Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
-Tested up to: 7.0.3
+Tested up to: 7.0.4
 Requires PHP: 7.4
-Stable tag: 1.4.4
+Stable tag: 1.4.5
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,9 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.4.5 =
+* Maintenance update.
 
 = 1.4.4 =
 * Maintenance update.
@@ -131,6 +134,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.4.5 =
+Maintenance update.
 
 = 1.4.4 =
 Maintenance update.
