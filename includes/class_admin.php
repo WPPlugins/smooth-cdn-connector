@@ -837,6 +837,7 @@ class Admin {
 				<table class="widefat striped">
 					<thead>
 						<tr>
+							<th style="width:64px;"><?php esc_html_e( 'Thumbnail', 'smooth-cdn-connector' ); ?></th>
 							<th><?php esc_html_e( 'File', 'smooth-cdn-connector' ); ?></th>
 							<th><?php esc_html_e( 'Path', 'smooth-cdn-connector' ); ?></th>
 							<th><?php esc_html_e( 'Action', 'smooth-cdn-connector' ); ?></th>
@@ -845,6 +846,7 @@ class Admin {
 					<tbody>
 						<?php foreach ( $assets as $asset ) : ?>
 							<tr>
+								<td><?php echo $this->render_restore_asset_thumbnail( $asset ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Helper returns escaped thumbnail markup. ?></td>
 								<td><?php echo esc_html( (string) ( $asset['fileName'] ?? '' ) ); ?></td>
 								<td><?php echo esc_html( (string) ( $asset['path'] ?? '' ) ); ?></td>
 								<td>
@@ -4821,6 +4823,40 @@ class Admin {
 		}
 
 		return null;
+	}
+
+	private function render_restore_asset_thumbnail( array $asset ): string {
+		$filename   = trim( (string) ( $asset['fileName'] ?? '' ) );
+		$public_url = $this->client->build_public_asset_url( (string) ( $asset['path'] ?? '' ), $filename );
+		$box_style  = 'display:flex; align-items:center; justify-content:center; width:48px; height:48px; border:1px solid #c3c4c7; background:#f6f7f7; border-radius:2px; overflow:hidden;';
+
+		if ( '' !== $public_url && $this->is_renderable_cdn_image_asset( $asset ) ) {
+			return sprintf(
+				'<span style="%1$s"><img src="%2$s" alt="%3$s" loading="lazy" decoding="async" style="display:block; max-width:48px; max-height:48px; width:auto; height:auto;"></span>',
+				esc_attr( $box_style ),
+				esc_url( $public_url ),
+				esc_attr( $filename )
+			);
+		}
+
+		return sprintf(
+			'<span style="%1$s" aria-hidden="true"><span class="dashicons dashicons-media-default" style="color:#646970;"></span></span><span class="screen-reader-text">%2$s</span>',
+			esc_attr( $box_style ),
+			esc_html__( 'No thumbnail available', 'smooth-cdn-connector' )
+		);
+	}
+
+	private function is_renderable_cdn_image_asset( array $asset ): bool {
+		$filename     = trim( (string) ( $asset['fileName'] ?? '' ) );
+		$content_type = strtolower( trim( (string) ( $asset['contentType'] ?? $asset['content_type'] ?? $asset['mimeType'] ?? $asset['mime_type'] ?? '' ) ) );
+
+		if ( 0 === strpos( $content_type, 'image/' ) ) {
+			return ! in_array( $content_type, [ 'image/heic', 'image/heif', 'image/tiff' ], true );
+		}
+
+		$extension = strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) );
+
+		return in_array( $extension, [ 'avif', 'bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'webp' ], true );
 	}
 
 	private function restore_cdn_asset_as_media_item( array $asset, bool $upload_image_variants = true, bool $force_asset_location_update = false ): array {
