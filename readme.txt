@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.0.4
 Requires PHP: 7.4
-Stable tag: 1.4.6
+Stable tag: 1.4.7
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,9 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.4.7 =
+* Added Media Library sync controls and active background sync preview.
 
 = 1.4.6 =
 * Improved CDN restore handling for deleted Media Library assets.
@@ -139,8 +142,8 @@ Privacy Policy: https://smoothbundle.com/privacy
 
 == Upgrade Notice ==
 
-= 1.4.6 =
-Improves CDN restore handling for deleted Media Library assets.
+= 1.4.7 =
+Adds Media Library sync controls and active background sync preview.
 
 = 1.4.5 =
 Maintenance update.

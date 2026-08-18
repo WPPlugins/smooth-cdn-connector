@@ -35,6 +35,8 @@ class Admin {
 	public function hooks(): void {
 		add_action( 'admin_menu', [ $this, 'register_menu' ] );
 		add_action( 'admin_head', [ $this, 'hide_progress_submenu_pages' ] );
+		add_action( 'all_admin_notices', [ $this, 'render_media_library_active_sync_banner' ] );
+		add_action( 'admin_footer-upload.php', [ $this, 'render_media_library_sync_button' ] );
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_protected_pages' ] );
 		add_action( 'admin_init', [ $this, 'maybe_handle_media_bulk_action' ] );
@@ -243,6 +245,44 @@ class Admin {
 				'pollInterval' => 1500,
 			]
 		);
+	}
+
+	public function render_media_library_sync_button(): void {
+		if ( ! $this->settings->is_connected() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		?>
+		<form id="smoothcc-media-library-sync-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:none;">
+			<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
+			<input type="hidden" name="action" value="smoothcc_sync_media">
+			<input type="hidden" name="async_sync" value="1">
+			<input type="hidden" name="return_media_library" value="1">
+			<button type="submit" class="page-title-action button-primary"><?php esc_html_e( 'Sync with Smooth Bundle', 'smooth-cdn-connector' ); ?></button>
+		</form>
+		<script>
+			(function() {
+				var form = document.getElementById('smoothcc-media-library-sync-form');
+				var addButton = document.querySelector('.wrap .page-title-action');
+
+				if (!form || !addButton || !addButton.parentNode) {
+					return;
+				}
+
+				form.style.display = 'inline-block';
+				form.style.marginLeft = '4px';
+				addButton.parentNode.insertBefore(form, addButton.nextSibling);
+			})();
+		</script>
+		<?php
+	}
+
+	public function render_media_library_active_sync_banner(): void {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || 'upload' !== (string) $screen->id ) {
+			return;
+		}
+
+		$this->render_active_sync_banner();
 	}
 
 	public function render_dashboard_page(): void {
@@ -2550,10 +2590,11 @@ class Admin {
 	public function handle_sync_media(): void {
 		$this->assert_admin_request( 'smoothcc_sync_media_action' );
 		$return_page = $this->resolve_return_page( 'smooth-cdn-connector--assets' );
+		$return_url  = $this->has_post_flag( 'return_media_library' ) ? admin_url( 'upload.php' ) : $this->admin_page_url( $return_page );
 
 		if ( ! $this->settings->is_connected() ) {
 			$this->flash( 'error', __( 'Connect to Smooth Bundle first.', 'smooth-cdn-connector' ) );
-			wp_safe_redirect( $this->admin_page_url( $return_page ) );
+			wp_safe_redirect( $return_url );
 			exit;
 		}
 
@@ -2564,7 +2605,7 @@ class Admin {
 			$token = $this->create_sync_progress_state( $attachment_ids );
 			if ( '' === $token ) {
 				$this->flash_sync_lock_busy_notice();
-				wp_safe_redirect( $this->admin_page_url( $return_page ) );
+				wp_safe_redirect( $return_url );
 				exit;
 			}
 			$url   = add_query_arg(
@@ -2581,7 +2622,7 @@ class Admin {
 		$lock_owner = 'manual_direct_' . md5( uniqid( 'smoothcc_sync_', true ) );
 		if ( ! $this->sync->acquire_sync_lock( $lock_owner, 'manual_sync' ) ) {
 			$this->flash_sync_lock_busy_notice();
-			wp_safe_redirect( $this->admin_page_url( $return_page ) );
+			wp_safe_redirect( $return_url );
 			exit;
 		}
 
@@ -2600,7 +2641,7 @@ class Admin {
 				(int) ( $summary['skipped'] ?? 0 )
 			)
 		);
-		wp_safe_redirect( $this->admin_page_url( $return_page ) );
+		wp_safe_redirect( $return_url );
 		exit;
 	}
 
