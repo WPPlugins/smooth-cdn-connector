@@ -4586,6 +4586,10 @@ class Admin {
 			return false;
 		}
 
+		if ( ! $this->cdn_asset_has_wordpress_content_path( $asset ) ) {
+			return false;
+		}
+
 		if ( $this->cdn_asset_is_wordpress_plugin_path( $asset ) ) {
 			return false;
 		}
@@ -4654,6 +4658,16 @@ class Admin {
 		}
 
 		return true;
+	}
+
+	private function cdn_asset_has_wordpress_content_path( array $asset ): bool {
+		$path     = strtolower( trim( (string) ( $asset['path'] ?? '' ), " \t\n\r\0\x0B/" ) );
+		$filename = strtolower( trim( (string) ( $asset['fileName'] ?? '' ), " \t\n\r\0\x0B/" ) );
+		$combined = '' === $filename ? $path : trim( $path . '/' . $filename, '/' );
+
+		return 'wp-content' === $combined
+			|| 0 === strpos( $combined, 'wp-content/' )
+			|| false !== strpos( $combined, '/wp-content/' );
 	}
 
 	private function cdn_asset_was_added_after_sync_cutoff( array $asset, string $cutoff ): bool {
