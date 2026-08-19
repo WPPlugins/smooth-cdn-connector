@@ -47,13 +47,18 @@ class Media_Sync {
 		add_action( 'wp_print_styles', [ $this, 'capture_frontend_enqueued_styles' ], 999 );
 		add_filter( 'cron_schedules', [ $this, 'register_cron_schedules' ] );
 		add_filter( 'wp_get_attachment_url', [ $this, 'filter_attachment_url' ], 20, 2 );
-		add_filter( 'wp_get_attachment_image_src', [ $this, 'filter_admin_attachment_image_src' ], 20, 4 );
+		add_filter( 'wp_get_attachment_image_src', [ $this, 'filter_attachment_image_src' ], 20, 4 );
 		add_filter( 'wp_calculate_image_srcset', [ $this, 'filter_attachment_srcset' ], 20, 5 );
 		add_filter( 'wp_prepare_attachment_for_js', [ $this, 'filter_admin_attachment_response' ], 20, 3 );
 		add_filter( 'wp_get_attachment_image_attributes', [ $this, 'filter_attachment_image_attributes' ], 20, 3 );
 		add_filter( 'media_row_actions', [ $this, 'filter_media_row_actions' ], 20, 3 );
 		add_filter( 'render_block', [ $this, 'filter_rendered_block_content' ], 20, 2 );
+		add_filter( 'render_block', [ $this, 'filter_rendered_block_content' ], 9999, 2 );
+		add_filter( 'render_block_core/post-featured-image', [ $this, 'filter_rendered_content' ], 9999, 1 );
 		add_filter( 'the_content', [ $this, 'filter_rendered_content' ], 20 );
+		add_filter( 'wp_get_attachment_image', [ $this, 'filter_attachment_image_html' ], 20, 5 );
+		add_filter( 'post_thumbnail_html', [ $this, 'filter_post_thumbnail_html' ], 20, 5 );
+		add_filter( 'smooth_cdn_connector_rewrite_html', [ $this, 'filter_public_rewrite_html' ], 10, 1 );
 		add_filter( 'script_loader_src', [ $this, 'filter_script_loader_src' ], 20, 2 );
 		add_filter( 'style_loader_src', [ $this, 'filter_style_loader_src' ], 20, 2 );
 	}
@@ -195,8 +200,8 @@ class Media_Sync {
 		return $sources;
 	}
 
-	public function filter_admin_attachment_image_src( $image, int $attachment_id, $size, bool $icon ) {
-		if ( ! is_admin() || $attachment_id <= 0 ) {
+	public function filter_attachment_image_src( $image, int $attachment_id, $size, bool $icon ) {
+		if ( $attachment_id <= 0 ) {
 			return $image;
 		}
 
@@ -205,30 +210,28 @@ class Media_Sync {
 		}
 
 		$item = $this->repository->find( $attachment_id );
-		if ( ! $this->is_admin_protected_media_item( $item ) ) {
-			if ( ! $this->should_rewrite_urls() || $this->suspend_url_rewrite || ! $this->is_rewriteable_asset_item( $item ) || ! wp_attachment_is_image( $attachment_id ) || ! is_array( $image ) || empty( $image[0] ) || ! is_string( $image[0] ) ) {
-				return $image;
-			}
+		if ( $this->is_admin_protected_media_item( $item ) ) {
+			return [
+				$this->get_lock_image_url(),
+				is_array( $image ) ? (int) ( $image[1] ?? 48 ) : 48,
+				is_array( $image ) ? (int) ( $image[2] ?? 48 ) : 48,
+				false,
+			];
+		}
 
-			$rewritten_url = $this->resolve_media_item_public_url_for_source_url( $item, $image[0] );
-			if ( '' === $rewritten_url ) {
-				return $image;
-			}
-
-			$image[0] = $this->maybe_append_admin_image_query_arg(
-				$this->append_original_asset_query_args( $image[0], $rewritten_url ),
-				$attachment_id
-			);
-
+		if ( $icon || ! $this->should_rewrite_urls() || $this->suspend_url_rewrite || ! $this->is_rewriteable_asset_item( $item ) || ! wp_attachment_is_image( $attachment_id ) || ! is_array( $image ) || empty( $image[0] ) || ! is_string( $image[0] ) ) {
 			return $image;
 		}
 
-		return [
-			$this->get_lock_image_url(),
-			is_array( $image ) ? (int) ( $image[1] ?? 48 ) : 48,
-			is_array( $image ) ? (int) ( $image[2] ?? 48 ) : 48,
-			false,
-		];
+		$rewritten_url = $this->resolve_media_item_public_url_for_source_url( $item, $image[0] );
+		if ( '' === $rewritten_url ) {
+			return $image;
+		}
+
+		$rewritten_url = $this->append_original_asset_query_args( $image[0], $rewritten_url );
+		$image[0]     = is_admin() ? $this->maybe_append_admin_image_query_arg( $rewritten_url, $attachment_id ) : $rewritten_url;
+
+		return $image;
 	}
 
 	public function filter_admin_attachment_response( array $response, \WP_Post $attachment, array $meta ): array {
@@ -416,6 +419,30 @@ class Media_Sync {
 		return $this->rewrite_html_asset_urls( $content );
 	}
 
+	public function filter_attachment_image_html( string $html, int $attachment_id, $size, bool $icon, $attr ): string {
+		if ( '' === $html || $icon || $attachment_id <= 0 || ! $this->should_rewrite_urls() ) {
+			return $html;
+		}
+
+		return $this->rewrite_html_asset_urls( $html );
+	}
+
+	public function filter_post_thumbnail_html( string $html, int $post_id, int $post_thumbnail_id, $size, $attr ): string {
+		if ( '' === $html || $post_thumbnail_id <= 0 || ! $this->should_rewrite_urls() ) {
+			return $html;
+		}
+
+		return $this->rewrite_html_asset_urls( $html );
+	}
+
+	public function filter_public_rewrite_html( string $html ): string {
+		if ( '' === $html || ! $this->should_rewrite_urls() ) {
+			return $html;
+		}
+
+		return $this->rewrite_html_asset_urls( $html );
+	}
+
 	public function filter_script_loader_src( string $src, string $handle ): string {
 		return $this->filter_enqueued_asset_url( $src, $handle, 'script' );
 	}
@@ -591,11 +618,10 @@ class Media_Sync {
 			}
 
 			$existing   = $this->repository->find( $attachment_id );
-			$source_url = $this->get_attachment_source_url( $attachment_id );
-			$url_path   = is_string( wp_parse_url( $source_url, PHP_URL_PATH ) ) ? (string) wp_parse_url( $source_url, PHP_URL_PATH ) : '';
+			$source_url = $this->build_attachment_source_url_from_relative_path( $relative_path );
 			$pathinfo   = pathinfo( $relative_path );
 			$filename   = isset( $pathinfo['basename'] ) ? (string) $pathinfo['basename'] : '';
-			$path       = $this->extract_upload_directory_from_url_path( $url_path );
+			$path       = $this->build_upload_directory_from_relative_path( $relative_path );
 
 			if ( '' === $filename ) {
 				continue;
@@ -2615,6 +2641,9 @@ class Media_Sync {
 				$existing = $this->repository->find_enqueued_asset_by_path( $relative_path, $source_url );
 			}
 
+			$file_hash_cache = $this->normalize_file_hash_cache( isset( $existing['file_hash_cache'] ) && is_array( $existing['file_hash_cache'] ) ? $existing['file_hash_cache'] : [] );
+			$current_hash    = $this->build_codebase_asset_bundle_hash( $file_path, ! empty( $existing['is_protected'] ), $file_hash_cache );
+
 			$entries[ $asset_id ] = [
 				'asset_kind'      => self::ASSET_KIND_ENQUEUED_ASSET,
 				'source_handle'   => $handle,
@@ -2627,10 +2656,12 @@ class Media_Sync {
 				'upload_filename' => $filename,
 				'file_size'       => (int) filesize( $file_path ),
 				'source_url'      => $source_url,
+				'last_seen_hash'  => $current_hash,
+				'file_hash_cache' => $file_hash_cache,
 				'syncable'        => is_array( $existing ) && array_key_exists( 'syncable', $existing )
 					? ! empty( $existing['syncable'] )
 					: $this->get_default_syncable_for_asset( self::ASSET_KIND_ENQUEUED_ASSET ),
-				'sync_status'     => $this->resolve_sync_status_for_file( $existing, $filename ),
+				'sync_status'     => $this->resolve_sync_status_for_file_hash( $existing, $filename, $current_hash ),
 			];
 
 			if ( ! $this->client->is_supported_upload_file( $filename ) ) {
@@ -2710,26 +2741,32 @@ class Media_Sync {
 				if ( ! is_array( $existing ) ) {
 					$existing = $this->repository->find_enqueued_asset_by_path( $relative_path, $source_url );
 				}
+
+				$file_hash_cache = $this->normalize_file_hash_cache( isset( $existing['file_hash_cache'] ) && is_array( $existing['file_hash_cache'] ) ? $existing['file_hash_cache'] : [] );
+				$current_hash    = $this->build_codebase_asset_bundle_hash( $file_path, ! empty( $existing['is_protected'] ), $file_hash_cache );
+
 				$entries[ $asset_id ] = [
 					'asset_kind'      => self::ASSET_KIND_ENQUEUED_ASSET,
-					'source_handle'   => $relative_path,
-					'source_scope'    => $file_scope,
+					'source_handle'      => $relative_path,
+					'source_scope'       => $file_scope,
 					'source_origin_key'   => $source_key,
 					'source_origin_type'  => $source_type,
 					'source_origin_label' => $source_label,
-					'title'           => $relative_path,
-					'mime_type'       => $this->detect_asset_mime_type( $file_path, $file_scope ),
-					'relative_path'   => $relative_path,
-					'local_file_path' => $file_path,
-					'upload_path'     => $directory,
-					'upload_filename' => $filename,
-					'file_size'       => (int) filesize( $file_path ),
-					'source_url'      => $source_url,
-				'syncable'        => is_array( $existing ) && array_key_exists( 'syncable', $existing )
-					? ! empty( $existing['syncable'] )
-					: $this->get_default_syncable_for_asset( self::ASSET_KIND_ENQUEUED_ASSET, $source_key ),
-				'sync_status'     => $this->resolve_sync_status_for_file( $existing, $filename ),
-			];
+					'title'              => $relative_path,
+					'mime_type'          => $this->detect_asset_mime_type( $file_path, $file_scope ),
+					'relative_path'      => $relative_path,
+					'local_file_path'    => $file_path,
+					'upload_path'        => $directory,
+					'upload_filename'    => $filename,
+					'file_size'          => (int) filesize( $file_path ),
+					'source_url'         => $source_url,
+					'last_seen_hash'     => $current_hash,
+					'file_hash_cache'    => $file_hash_cache,
+					'syncable'           => is_array( $existing ) && array_key_exists( 'syncable', $existing )
+						? ! empty( $existing['syncable'] )
+						: $this->get_default_syncable_for_asset( self::ASSET_KIND_ENQUEUED_ASSET, $source_key ),
+					'sync_status'        => $this->resolve_sync_status_for_file_hash( $existing, $filename, $current_hash ),
+				];
 
 				if ( ! $this->client->is_supported_upload_file( $filename ) ) {
 					$entries[ $asset_id ] = array_merge(
@@ -3097,6 +3134,37 @@ class Media_Sync {
 		return $this->resolve_existing_sync_status( $existing, false );
 	}
 
+	private function resolve_sync_status_for_file_hash( $existing, string $filename, string $current_hash ): string {
+		$status = $this->resolve_sync_status_for_file( $existing, $filename );
+		if ( 'uploaded' !== $status || ! is_array( $existing ) ) {
+			return $status;
+		}
+
+		$last_synced_hash = trim( (string) ( $existing['last_synced_hash'] ?? '' ) );
+		if ( '' === $current_hash || '' === $last_synced_hash ) {
+			return $status;
+		}
+
+		return hash_equals( $last_synced_hash, $current_hash ) ? $status : 'pending';
+	}
+
+	private function build_codebase_asset_bundle_hash( string $file_path, bool $is_protected, array &$file_hash_cache ): string {
+		$file_hash = $this->get_file_hash_with_cache( $file_path, $file_hash_cache );
+		if ( '' === $file_hash ) {
+			return '';
+		}
+
+		return $this->build_sync_asset_bundle_hash(
+			[
+				[
+					'variant_key' => 'original',
+					'hash'        => $file_hash,
+					'protected'   => $is_protected,
+				],
+			]
+		);
+	}
+
 	private function build_unsupported_sync_state( string $filename ): array {
 		return [
 			'sync_status'      => 'unsupported',
@@ -3133,6 +3201,40 @@ class Media_Sync {
 		$this->suspend_url_rewrite   = $previous_state;
 
 		return is_string( $attachment_source_url ) ? trim( $attachment_source_url ) : '';
+	}
+
+	private function build_attachment_source_url_from_relative_path( string $relative_path ): string {
+		$relative_path = wp_normalize_path( trim( $relative_path ) );
+		if ( '' === $relative_path ) {
+			return '';
+		}
+
+		$uploads = wp_get_upload_dir();
+		$baseurl = isset( $uploads['baseurl'] ) ? untrailingslashit( (string) $uploads['baseurl'] ) : '';
+		if ( '' === $baseurl ) {
+			return '';
+		}
+
+		return $baseurl . '/' . str_replace( '%2F', '/', rawurlencode( ltrim( $relative_path, '/' ) ) );
+	}
+
+	private function build_upload_directory_from_relative_path( string $relative_path ): string {
+		$relative_path = wp_normalize_path( trim( $relative_path ) );
+		if ( '' === $relative_path ) {
+			return '';
+		}
+
+		$uploads = wp_get_upload_dir();
+		$baseurl = isset( $uploads['baseurl'] ) ? (string) $uploads['baseurl'] : '';
+		$basepath = is_string( wp_parse_url( $baseurl, PHP_URL_PATH ) ) ? wp_normalize_path( (string) wp_parse_url( $baseurl, PHP_URL_PATH ) ) : '';
+		$basepath = '' !== $basepath ? trim( $basepath, '/' ) : 'wp-content/uploads';
+
+		$relative_directory = wp_normalize_path( dirname( $relative_path ) );
+		if ( '.' === $relative_directory || '' === $relative_directory ) {
+			return $basepath;
+		}
+
+		return trim( trailingslashit( $basepath ) . trim( $relative_directory, '/' ), '/' );
 	}
 
 	private function filter_enqueued_asset_url( string $src, string $handle, string $scope ): string {
@@ -3200,6 +3302,18 @@ class Media_Sync {
 	private function resolve_asset_public_url( array $item, string $filename = '' ): string {
 		$resolved_filename = '' !== trim( $filename ) ? trim( $filename ) : trim( (string) ( $item['upload_filename'] ?? '' ) );
 		if ( '' !== $resolved_filename ) {
+			$target_url = $this->resolve_uploaded_target_public_url( $item, $resolved_filename );
+			if ( '' !== $target_url ) {
+				return $target_url;
+			}
+
+			if ( $this->is_scaled_image_filename( $resolved_filename ) ) {
+				$original_url = $this->resolve_scaled_image_original_public_url( $item, $resolved_filename );
+				if ( '' !== $original_url ) {
+					return $original_url;
+				}
+			}
+
 			$rebuilt_public_url = $this->client->build_public_asset_url(
 				(string) ( $item['upload_path'] ?? '' ),
 				$resolved_filename
@@ -3222,6 +3336,73 @@ class Media_Sync {
 			(string) ( $item['upload_path'] ?? '' ),
 			$resolved_filename
 		);
+	}
+
+	private function resolve_uploaded_target_public_url( array $item, string $filename ): string {
+		$filename = trim( $filename );
+		if ( '' === $filename ) {
+			return '';
+		}
+
+		$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
+		foreach ( $uploaded_targets as $target ) {
+			if ( ! is_array( $target ) ) {
+				continue;
+			}
+
+			$target_filename = trim( (string) ( $target['filename'] ?? '' ) );
+			if ( 0 !== strcasecmp( $target_filename, $filename ) ) {
+				continue;
+			}
+
+			return $this->client->build_public_asset_url(
+				(string) ( $target['path'] ?? $item['upload_path'] ?? '' ),
+				$target_filename
+			);
+		}
+
+		return '';
+	}
+
+	private function resolve_scaled_image_original_public_url( array $item, string $scaled_filename ): string {
+		$original_filename = $this->resolve_original_filename_for_scaled_media_item( $item, $scaled_filename );
+		if ( '' !== $original_filename ) {
+			$target_url = $this->resolve_uploaded_target_public_url( $item, $original_filename );
+			if ( '' !== $target_url ) {
+				return $target_url;
+			}
+		}
+
+		$public_url = trim( (string) ( $item['public_url'] ?? '' ) );
+		if ( '' !== $public_url ) {
+			return $public_url;
+		}
+
+		if ( '' === $original_filename ) {
+			return '';
+		}
+
+		return $this->client->build_public_asset_url(
+			(string) ( $item['upload_path'] ?? '' ),
+			$original_filename
+		);
+	}
+
+	private function resolve_original_filename_for_scaled_media_item( array $item, string $scaled_filename ): string {
+		$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+		if ( $attachment_id > 0 ) {
+			$metadata = wp_get_attachment_metadata( $attachment_id );
+			if ( is_array( $metadata ) ) {
+				$original_image = trim( (string) ( $metadata['original_image'] ?? '' ) );
+				if ( '' !== $original_image ) {
+					return $original_image;
+				}
+			}
+		}
+
+		$derived = preg_replace( '/-scaled(\.[^.]+)$/i', '$1', trim( $scaled_filename ) );
+
+		return is_string( $derived ) ? trim( $derived ) : '';
 	}
 
 	private function is_admin_protected_media_item( $item ): bool {

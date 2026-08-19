@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.0.4
 Requires PHP: 7.4
-Stable tag: 1.4.9
+Stable tag: 1.5.1
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,13 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.1 =
+* Fixed frontend attachment image source rewrite for full-size featured images and scaled WordPress originals in FSE templates.
+
+= 1.5.0 =
+* Improved rewrite coverage for late-rendered blocks, attachment image HTML, and post thumbnails.
+* Improved theme and plugin asset resync detection with file hash checks.
 
 = 1.4.9 =
 * Limited Restore assets to CDN files that belong to wp-content paths.
@@ -147,6 +154,12 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.5.1 =
+Fixes frontend attachment image source rewrite for full-size featured images and scaled WordPress originals in FSE templates.
+
+= 1.5.0 =
+Adds improved rewrite coverage and hash-based resync detection for theme and plugin assets.
 
 = 1.4.9 =
 Limits Restore assets to CDN files that belong to wp-content paths.

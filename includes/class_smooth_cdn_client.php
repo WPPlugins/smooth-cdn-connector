@@ -2883,7 +2883,11 @@ class Smooth_CDN_Client {
 		$path            = isset( $prepared_request['path'] ) ? (string) $prepared_request['path'] : '/';
 		$results         = [];
 
-		if ( empty( $response['success'] ) ) {
+		$payload             = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : $response;
+		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_assets );
+		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_assets );
+
+		if ( empty( $response['success'] ) && empty( $asset_ids_by_key ) ) {
 			foreach ( $prepared_assets as $chunk_asset ) {
 				$asset_key = (string) ( $chunk_asset['id'] ?? '' );
 				if ( '' === $asset_key ) {
@@ -2899,10 +2903,6 @@ class Smooth_CDN_Client {
 
 			return $results;
 		}
-
-		$payload             = isset( $response['data'] ) && is_array( $response['data'] ) ? $response['data'] : [];
-		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_assets );
-		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_assets );
 
 		foreach ( $prepared_assets as $chunk_asset ) {
 			$asset_key = (string) ( $chunk_asset['id'] ?? '' );
@@ -2926,7 +2926,7 @@ class Smooth_CDN_Client {
 
 			$results[ $asset_key ] = [
 				'success' => true,
-				'message' => __( 'Media uploaded successfully.', 'smooth-cdn-connector' ),
+				'message' => __( 'Media uploaded successfully or already exists in Smooth Bundle.', 'smooth-cdn-connector' ),
 				'data'    => [
 					'asset_id'   => $asset_id,
 					'public_url' => $this->build_public_asset_url( $path, (string) ( $chunk_asset['filename'] ?? '' ) ),
@@ -3214,19 +3214,28 @@ class Smooth_CDN_Client {
 			}
 
 			foreach ( $value as $map_key => $map_value ) {
-				if ( ! is_scalar( $map_value ) || '' === trim( (string) $map_value ) ) {
+				if ( is_array( $map_value ) ) {
+					$row = $map_value;
+					if ( is_string( $map_key ) && '' !== trim( $map_key ) && empty( $row['filename'] ) && empty( $row['fileName'] ) ) {
+						$row['filename'] = trim( $map_key );
+					}
+
+					$rows[] = $row;
+					$rows   = array_merge( $rows, $this->extract_nested_bulk_upload_variant_rows( $row ) );
 					continue;
 				}
 
-				$row = [
-					'id' => trim( (string) $map_value ),
-				];
+				if ( is_scalar( $map_value ) && '' !== trim( (string) $map_value ) ) {
+					$row = [
+						'id' => trim( (string) $map_value ),
+					];
 
-				if ( is_string( $map_key ) && '' !== trim( $map_key ) ) {
-					$row['filename'] = trim( $map_key );
+					if ( is_string( $map_key ) && '' !== trim( $map_key ) ) {
+						$row['filename'] = trim( $map_key );
+					}
+
+					$rows[] = $row;
 				}
-
-				$rows[] = $row;
 			}
 
 			if ( '' !== $this->extract_asset_id_from_upload_payload( $value ) ) {
