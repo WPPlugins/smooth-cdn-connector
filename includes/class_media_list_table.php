@@ -82,7 +82,20 @@ class Media_List_Table extends WP_List_Table {
 	}
 
 	public function get_status_filter_options(): array {
-		return $this->get_status_filter_labels();
+		$labels  = $this->get_status_filter_labels();
+		$options = [
+			'all' => $labels['all'],
+		];
+
+		foreach ( $this->get_scoped_status_counts() as $status => $count ) {
+			if ( $count <= 0 || 'all' === $status || ! isset( $labels[ $status ] ) ) {
+				continue;
+			}
+
+			$options[ $status ] = $labels[ $status ];
+		}
+
+		return $options;
 	}
 
 	public function get_current_mime_filter(): string {
@@ -169,31 +182,10 @@ class Media_List_Table extends WP_List_Table {
 	}
 
 	protected function get_views(): array {
-		$counts = [
-			'all'          => count( $this->all_items ),
-			'uploaded'     => 0,
-			'pending'      => 0,
-			'upload_failed'=> 0,
-			'unsupported'  => 0,
-			'not_selected' => 0,
-		];
-
-		$counts['all'] = 0;
-
-		foreach ( $this->all_items as $item ) {
-			if ( ! $this->item_matches_scope( $item ) ) {
-				continue;
-			}
-
-			++$counts['all'];
-			$status = $this->get_effective_sync_status( $item );
-			if ( isset( $counts[ $status ] ) ) {
-				++$counts[ $status ];
-			}
-		}
+		$counts = $this->get_scoped_status_counts();
 
 		$views = [];
-		foreach ( $this->get_status_filter_labels() as $status => $label ) {
+		foreach ( $this->get_status_filter_options() as $status => $label ) {
 			$url = add_query_arg(
 				[
 					'page'                                => $this->page_slug,
@@ -221,6 +213,10 @@ class Media_List_Table extends WP_List_Table {
 	}
 
 	public function prepare_items(): void {
+		if ( 'all' !== $this->status_filter && ! isset( $this->get_status_filter_options()[ $this->status_filter ] ) ) {
+			$this->status_filter = 'all';
+		}
+
 		$items = $this->filter_items( $this->all_items );
 		$items = $this->sort_items( $items );
 		$this->filtered_items = $items;
@@ -657,7 +653,7 @@ class Media_List_Table extends WP_List_Table {
 			return 'not_selected';
 		}
 
-		if ( in_array( $status, [ 'upload_failed', 'not_selected' ], true ) ) {
+		if ( 'not_selected' === $status ) {
 			return $status;
 		}
 
@@ -665,8 +661,9 @@ class Media_List_Table extends WP_List_Table {
 		$public_url     = trim( (string) ( $item['public_url'] ?? '' ) );
 		$last_synced_at = trim( (string) ( $item['last_synced_at'] ?? '' ) );
 		$last_hash      = trim( (string) ( $item['last_synced_hash'] ?? '' ) );
+		$uploaded_targets = isset( $item['uploaded_targets'] ) && is_array( $item['uploaded_targets'] ) ? $item['uploaded_targets'] : [];
 
-		if ( '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || '' !== $last_hash ) {
+		if ( '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || '' !== $last_hash || ! empty( $uploaded_targets ) ) {
 			return 'uploaded';
 		}
 
@@ -713,6 +710,31 @@ class Media_List_Table extends WP_List_Table {
 			'unsupported'   => __( 'Unsupported', 'smooth-cdn-connector' ),
 			'not_selected'  => __( 'Disabled', 'smooth-cdn-connector' ),
 		];
+	}
+
+	private function get_scoped_status_counts(): array {
+		$counts = [
+			'all'           => 0,
+			'uploaded'      => 0,
+			'pending'       => 0,
+			'upload_failed' => 0,
+			'unsupported'   => 0,
+			'not_selected'  => 0,
+		];
+
+		foreach ( $this->all_items as $item ) {
+			if ( ! is_array( $item ) || ! $this->item_matches_scope( $item ) ) {
+				continue;
+			}
+
+			++$counts['all'];
+			$status = $this->get_effective_sync_status( $item );
+			if ( isset( $counts[ $status ] ) ) {
+				++$counts[ $status ];
+			}
+		}
+
+		return $counts;
 	}
 
 	private function read_request_text_param( string $key, string $default = '' ): string {

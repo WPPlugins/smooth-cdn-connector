@@ -13,8 +13,9 @@ class Admin {
 	private const PURGE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_purge_progress_';
 	private const RESTORE_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_restore_progress_';
 	private const SYNC_PROGRESS_CHUNK_SIZE = 9;
+	private const SYNC_PROGRESS_CODEBASE_CHUNK_SIZE = 30;
 	private const SYNC_PROGRESS_CHUNK_BYTES = 100000000;
-	private const UNSYNC_PROGRESS_CHUNK_SIZE = 100;
+	private const UNSYNC_PROGRESS_CHUNK_SIZE = 5;
 	private const PURGE_PROGRESS_CHUNK_SIZE = 5;
 	private const RESTORE_PROGRESS_CHUNK_SIZE = 100;
 	private const CDN_SYNC_CUTOFF_GRACE_SECONDS = 300;
@@ -252,24 +253,47 @@ class Admin {
 			return;
 		}
 		?>
-		<form id="smoothcc-media-library-sync-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:none;">
+		<style>
+			#smoothcc-media-library-sync-form {
+				display: none;
+				margin-left: 4px;
+			}
+
+			#smoothcc-media-library-sync-form .smoothcc-media-library-sync-button {
+				-webkit-appearance: none;
+				appearance: none;
+				background: #2271b1;
+				border-color: #2271b1;
+				box-sizing: border-box;
+				color: #fff;
+				cursor: pointer;
+				font-family: inherit;
+			}
+
+			#smoothcc-media-library-sync-form .smoothcc-media-library-sync-button:hover,
+			#smoothcc-media-library-sync-form .smoothcc-media-library-sync-button:focus {
+				background: #135e96;
+				border-color: #135e96;
+				color: #fff;
+			}
+		</style>
+		<form id="smoothcc-media-library-sync-form" method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<?php wp_nonce_field( 'smoothcc_sync_media_action', 'smoothcc_nonce' ); ?>
 			<input type="hidden" name="action" value="smoothcc_sync_media">
 			<input type="hidden" name="async_sync" value="1">
 			<input type="hidden" name="return_media_library" value="1">
-			<button type="submit" class="page-title-action button-primary"><?php esc_html_e( 'Sync with Smooth Bundle', 'smooth-cdn-connector' ); ?></button>
+			<button type="submit" class="page-title-action smoothcc-media-library-sync-button"><?php esc_html_e( 'Sync with Smooth Bundle', 'smooth-cdn-connector' ); ?></button>
 		</form>
 		<script>
 			(function() {
 				var form = document.getElementById('smoothcc-media-library-sync-form');
-				var addButton = document.querySelector('.wrap .page-title-action');
+				var addButton = document.querySelector('.wrap > .page-title-action, .wrap > h1 + .page-title-action');
 
 				if (!form || !addButton || !addButton.parentNode) {
 					return;
 				}
 
-				form.style.display = 'inline-block';
-				form.style.marginLeft = '4px';
+				form.style.display = 'inline';
 				addButton.parentNode.insertBefore(form, addButton.nextSibling);
 			})();
 		</script>
@@ -544,13 +568,13 @@ class Admin {
 					<form method="get" style="margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
 						<input type="hidden" name="page" value="smooth-cdn-connector--assets">
 						<label for="smoothcc-media-status-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by sync status', 'smooth-cdn-connector' ); ?></label>
-						<select id="smoothcc-media-status-filter" name="status_filter_media">
+						<select id="smoothcc-media-status-filter" name="status_filter_media" style="width:auto; max-width:180px; min-height:30px; height:30px; line-height:28px; vertical-align:middle;">
 							<?php foreach ( $media_list_table->get_status_filter_options() as $status_value => $status_label ) : ?>
 								<option value="<?php echo esc_attr( $status_value ); ?>" <?php selected( $media_list_table->get_current_status_filter(), $status_value ); ?>><?php echo esc_html( $status_label ); ?></option>
 							<?php endforeach; ?>
 						</select>
 						<label for="smoothcc-media-mime-filter" class="screen-reader-text"><?php esc_html_e( 'Filter media items by MIME type', 'smooth-cdn-connector' ); ?></label>
-						<select id="smoothcc-media-mime-filter" name="mime_filter_media">
+						<select id="smoothcc-media-mime-filter" name="mime_filter_media" style="width:auto; max-width:220px; min-height:30px; height:30px; line-height:28px; vertical-align:middle;">
 							<?php foreach ( $media_list_table->get_mime_filter_options() as $mime_value => $mime_label ) : ?>
 								<option value="<?php echo esc_attr( $mime_value ); ?>" <?php selected( $media_list_table->get_current_mime_filter(), $mime_value ); ?>><?php echo esc_html( $mime_label ); ?></option>
 							<?php endforeach; ?>
@@ -600,6 +624,12 @@ class Admin {
 		if ( ! in_array( $auto_sync_frequency, [ 'hourly', 'daily', 'weekly' ], true ) ) {
 			$auto_sync_frequency = 'hourly';
 		}
+		if ( $is_connected ) {
+			$this->sync->maybe_schedule_auto_sync();
+		}
+		$auto_sync_schedule      = $this->sync->get_auto_sync_schedule_details();
+		$auto_sync_last_executed = $this->format_auto_sync_schedule_timestamp( (int) ( $auto_sync_schedule['last_executed_timestamp'] ?? 0 ), __( 'Never', 'smooth-cdn-connector' ) );
+		$auto_sync_next          = $this->format_auto_sync_schedule_timestamp( (int) ( $auto_sync_schedule['next_timestamp'] ?? 0 ), __( 'Not scheduled', 'smooth-cdn-connector' ) );
 		$status_response = [];
 		if ( $is_connected ) {
 			$status_response = $this->client->get_cached_status_payload();
@@ -664,7 +694,13 @@ class Admin {
 									<option value="daily" <?php selected( 'daily', $auto_sync_frequency ); ?>><?php esc_html_e( 'Every day', 'smooth-cdn-connector' ); ?></option>
 									<option value="weekly" <?php selected( 'weekly', $auto_sync_frequency ); ?>><?php esc_html_e( 'Every week', 'smooth-cdn-connector' ); ?></option>
 								</select>
-								<p class="description"><?php esc_html_e( 'Cron action executes the same enabled-assets sync as the manual "Trigger assets sync" action.', 'smooth-cdn-connector' ); ?></p>
+								<p class="description">
+									<?php esc_html_e( 'Last executed:', 'smooth-cdn-connector' ); ?>
+									<strong><?php echo esc_html( $auto_sync_last_executed ); ?></strong>
+									<br>
+									<?php esc_html_e( 'Next scheduled:', 'smooth-cdn-connector' ); ?>
+									<strong><?php echo esc_html( $auto_sync_next ); ?></strong>
+								</p>
 							</td>
 						</tr>
 						<tr>
@@ -757,7 +793,6 @@ class Admin {
 		$usage_rows     = $this->build_unused_assets_rows( $usage_response );
 		$list_table     = new Unused_Assets_List_Table(
 			[
-				'last_used_filter_query_arg' => 'last_used_filter',
 				'page_query_arg'             => 'paged_unused_assets',
 				'page_slug'                  => 'smooth-cdn-connector--unused-assets',
 				'per_page'                   => 20,
@@ -785,19 +820,8 @@ class Admin {
 				</div>
 			<?php endif; ?>
 
-			<form method="get" style="margin:16px 0 0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-				<input type="hidden" name="page" value="smooth-cdn-connector--unused-assets">
-				<label for="smoothcc-unused-assets-last-used-filter" class="screen-reader-text"><?php esc_html_e( 'Filter assets by last used value', 'smooth-cdn-connector' ); ?></label>
-				<select id="smoothcc-unused-assets-last-used-filter" name="last_used_filter">
-					<?php foreach ( $list_table->get_last_used_filter_options() as $filter_value => $filter_label ) : ?>
-						<option value="<?php echo esc_attr( $filter_value ); ?>" <?php selected( $list_table->get_current_last_used_filter(), $filter_value ); ?>><?php echo esc_html( $filter_label ); ?></option>
-					<?php endforeach; ?>
-				</select>
-			</form>
-
 			<form method="get">
 				<input type="hidden" name="page" value="smooth-cdn-connector--unused-assets">
-				<input type="hidden" name="last_used_filter" value="<?php echo esc_attr( $list_table->get_current_last_used_filter() ); ?>">
 				<?php $list_table->display(); ?>
 			</form>
 
@@ -1174,7 +1198,7 @@ class Admin {
 			<div id="smoothcc-unsync-progress-root" data-unsync-token="<?php echo esc_attr( $unsync_token ); ?>" data-assets-url="<?php echo esc_url( $this->admin_page_url( 'smooth-cdn-connector--assets' ) ); ?>">
 				<p id="smoothcc-unsync-status"><?php esc_html_e( 'Starting unsync...', 'smooth-cdn-connector' ); ?></p>
 				<div style="max-width:720px; width:100%; background:#f0f0f1; border:1px solid #dcdcde; border-radius:4px; overflow:hidden;">
-					<div id="smoothcc-unsync-progress-bar" style="height:22px; width:<?php echo esc_attr( (string) $progress ); ?>%; background:#dba617; transition:width .25s ease;"></div>
+					<div id="smoothcc-unsync-progress-bar" style="height:22px; min-width:2px; width:<?php echo esc_attr( (string) $progress ); ?>%; background:#dba617; transition:width .25s ease;"></div>
 				</div>
 				<p style="margin-top:8px;">
 					<strong id="smoothcc-unsync-progress-text"><?php echo esc_html( sprintf( '%d%% (%d/%d)', $progress, $processed, $total ) ); ?></strong>
@@ -1486,18 +1510,32 @@ class Admin {
 				continue;
 			}
 
-			$usage_row       = $this->resolve_unused_assets_usage_row_for_item( $item_asset_ids, $usage_by_asset );
+			if ( $this->unused_assets_item_has_usage( $item_asset_ids, $usage_by_asset ) ) {
+				continue;
+			}
+
 			$primary_asset_id = (string) $item_asset_ids[0];
 			$unused_assets[] = [
 				'assetId'          => $primary_asset_id,
 				'asset'            => $this->resolve_unused_assets_item_label( $item ),
-				'updatedAt'        => $usage_row['updatedAt'] ?? $usage_row['updated_at'] ?? '',
-				'date'             => $usage_row['date'] ?? '',
-				'has_usage_record' => ! empty( $usage_row ),
+				'updatedAt'        => '',
+				'date'             => '',
+				'has_usage_record' => false,
 			];
 		}
 
 		return $unused_assets;
+	}
+
+	private function unused_assets_item_has_usage( array $asset_ids, array $usage_by_asset ): bool {
+		foreach ( $asset_ids as $asset_id ) {
+			$asset_id = trim( (string) $asset_id );
+			if ( '' !== $asset_id && ! empty( $usage_by_asset[ $asset_id ] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function is_unused_assets_item_synced( array $item ): bool {
@@ -2307,6 +2345,17 @@ class Admin {
 		}
 
 		return $result;
+	}
+
+	private function format_auto_sync_schedule_timestamp( int $timestamp, string $empty_label ): string {
+		if ( $timestamp <= 0 ) {
+			return $empty_label;
+		}
+
+		$date_format = (string) get_option( 'date_format', 'Y-m-d' );
+		$time_format = (string) get_option( 'time_format', 'H:i' );
+
+		return wp_date( trim( $date_format . ' ' . $time_format ), $timestamp );
 	}
 
 	public function handle_save_settings(): void {
@@ -3816,9 +3865,10 @@ class Admin {
 	}
 
 	private function select_sync_upload_chunk_ids( array $attachment_ids ): array {
-		$chunk = [];
-		$bytes = 0;
-		$items = $this->repository->find_by_ids( $attachment_ids );
+		$chunk            = [];
+		$bytes            = 0;
+		$chunk_asset_kind = '';
+		$items            = $this->repository->find_by_ids( $attachment_ids );
 		$items_by_id = [];
 
 		foreach ( $items as $item ) {
@@ -3835,21 +3885,26 @@ class Admin {
 			}
 
 			$item      = isset( $items_by_id[ $attachment_id ] ) && is_array( $items_by_id[ $attachment_id ] ) ? $items_by_id[ $attachment_id ] : [];
+			$asset_kind = sanitize_key( (string) ( $item['asset_kind'] ?? 'media_item' ) );
+			$asset_kind = 'enqueued_asset' === $asset_kind ? 'enqueued_asset' : 'media_item';
 			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
 			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
+			$max_items = 'enqueued_asset' === $asset_kind ? self::SYNC_PROGRESS_CODEBASE_CHUNK_SIZE : self::SYNC_PROGRESS_CHUNK_SIZE;
 
 			if (
 				! empty( $chunk )
 				&& (
-					count( $chunk ) >= self::SYNC_PROGRESS_CHUNK_SIZE
+					$asset_kind !== $chunk_asset_kind
+					|| count( $chunk ) >= $max_items
 					|| ( $bytes + $file_size ) > self::SYNC_PROGRESS_CHUNK_BYTES
 				)
 			) {
 				break;
 			}
 
-			$chunk[] = $attachment_id;
-			$bytes  += max( 0, $file_size );
+			$chunk_asset_kind = $asset_kind;
+			$chunk[]          = $attachment_id;
+			$bytes           += max( 0, $file_size );
 		}
 
 		return $chunk;
@@ -4590,7 +4645,7 @@ class Admin {
 			return false;
 		}
 
-		if ( $this->cdn_asset_is_wordpress_plugin_path( $asset ) ) {
+		if ( $this->cdn_asset_belongs_to_synced_codebase_source( $asset ) ) {
 			return false;
 		}
 
@@ -4670,6 +4725,36 @@ class Admin {
 			|| false !== strpos( $combined, '/wp-content/' );
 	}
 
+	private function cdn_asset_belongs_to_synced_codebase_source( array $asset ): bool {
+		$source_key = $this->resolve_cdn_asset_codebase_source_key( $asset );
+		if ( '' === $source_key ) {
+			return false;
+		}
+
+		return $this->get_scope_sync_default( 'enqueued_asset', $source_key );
+	}
+
+	private function resolve_cdn_asset_codebase_source_key( array $asset ): string {
+		$path     = strtolower( trim( (string) ( $asset['path'] ?? '' ), " \t\n\r\0\x0B/" ) );
+		$filename = strtolower( trim( (string) ( $asset['fileName'] ?? '' ), " \t\n\r\0\x0B/" ) );
+		$combined = '' === $filename ? $path : trim( $path . '/' . $filename, '/' );
+		$combined = trim( preg_replace( '#/+#', '/', $combined ) ?: $combined, '/' );
+
+		if ( preg_match( '#(?:^|/)wp-content/themes/([^/]+)(?:/|$)#', $combined, $matches ) ) {
+			$slug = sanitize_key( (string) ( $matches[1] ?? '' ) );
+
+			return '' !== $slug ? 'theme_' . $slug : '';
+		}
+
+		if ( preg_match( '#(?:^|/)wp-content/plugins/([^/]+)(?:/|$)#', $combined, $matches ) ) {
+			$slug = sanitize_key( (string) ( $matches[1] ?? '' ) );
+
+			return '' !== $slug ? 'plugin_' . $slug : '';
+		}
+
+		return '';
+	}
+
 	private function cdn_asset_was_added_after_sync_cutoff( array $asset, string $cutoff ): bool {
 		$cutoff_timestamp = $this->parse_datetime_timestamp( $cutoff, 'wp' );
 		if ( $cutoff_timestamp <= 0 ) {
@@ -4745,14 +4830,6 @@ class Admin {
 		}
 	}
 
-	private function cdn_asset_is_wordpress_plugin_path( array $asset ): bool {
-		$path     = strtolower( trim( (string) ( $asset['path'] ?? '' ), " \t\n\r\0\x0B/" ) );
-		$filename = strtolower( trim( (string) ( $asset['fileName'] ?? '' ), " \t\n\r\0\x0B/" ) );
-		$combined = '' === $filename ? $path : trim( $path . '/' . $filename, '/' );
-
-		return false !== strpos( $combined, 'wp-content/plugins/' );
-	}
-
 	private function cdn_asset_was_restored_to_media_library( array $asset ): bool {
 		$asset_id = trim( (string) ( $asset['id'] ?? '' ) );
 		if ( '' !== $asset_id && $this->attachment_meta_value_exists( '_smoothbundle_cdn_asset_id', $asset_id ) ) {
@@ -4768,6 +4845,10 @@ class Admin {
 	}
 
 	private function attachment_meta_value_exists( string $meta_key, string $meta_value ): bool {
+		return $this->find_attachment_id_by_meta_value( $meta_key, $meta_value ) > 0;
+	}
+
+	private function find_attachment_id_by_meta_value( string $meta_key, string $meta_value ): int {
 		$attachments = get_posts(
 			[
 				'post_type'      => 'attachment',
@@ -4779,7 +4860,7 @@ class Admin {
 			]
 		);
 
-		return ! empty( $attachments );
+		return ! empty( $attachments ) ? (int) $attachments[0] : 0;
 	}
 
 	private function cdn_asset_belongs_to_existing_media_item( array $asset ): bool {
@@ -4873,6 +4954,84 @@ class Admin {
 		return in_array( $extension, [ 'avif', 'bmp', 'gif', 'ico', 'jpeg', 'jpg', 'png', 'svg', 'webp' ], true );
 	}
 
+	private function find_existing_attachment_id_for_cdn_asset( array $asset, string $relative_path ): int {
+		$asset_id = trim( (string) ( $asset['id'] ?? '' ) );
+		if ( '' !== $asset_id ) {
+			$attachment_id = $this->find_attachment_id_by_meta_value( '_smoothbundle_cdn_asset_id', $asset_id );
+			if ( $attachment_id > 0 ) {
+				return $attachment_id;
+			}
+		}
+
+		$source_key = $this->build_cdn_asset_source_key( $asset );
+		if ( '' !== $source_key ) {
+			$attachment_id = $this->find_attachment_id_by_meta_value( '_smoothbundle_cdn_asset_source_key', $source_key );
+			if ( $attachment_id > 0 ) {
+				return $attachment_id;
+			}
+		}
+
+		$relative_path = trim( wp_normalize_path( $relative_path ), '/' );
+		if ( '' !== $relative_path ) {
+			$attachment_id = $this->find_attachment_id_by_meta_value( '_wp_attached_file', $relative_path );
+			if ( $attachment_id > 0 ) {
+				return $attachment_id;
+			}
+		}
+
+		return 0;
+	}
+
+	private function mark_existing_attachment_as_restored_cdn_asset( int $attachment_id, array $asset ): array {
+		$attachment_id = (int) $attachment_id;
+		if ( $attachment_id <= 0 ) {
+			return [
+				'success' => false,
+				'message' => __( 'Existing Media Library item could not be resolved.', 'smooth-cdn-connector' ),
+			];
+		}
+
+		$asset_id = sanitize_text_field( (string) ( $asset['id'] ?? '' ) );
+		if ( '' !== $asset_id ) {
+			update_post_meta( $attachment_id, '_smoothbundle_cdn_asset_id', $asset_id );
+		}
+
+		$source_key = $this->build_cdn_asset_source_key( $asset );
+		if ( '' !== $source_key ) {
+			update_post_meta( $attachment_id, '_smoothbundle_cdn_asset_source_key', $source_key );
+		}
+
+		$this->sync->refresh_media_index( [ $attachment_id ] );
+		$indexed_item = $this->repository->find( $attachment_id );
+		$indexed_item = is_array( $indexed_item ) ? $indexed_item : [];
+		$path         = $this->normalize_cdn_asset_directory_path( (string) ( $asset['path'] ?? $indexed_item['upload_path'] ?? '' ) );
+		$filename     = trim( (string) ( $asset['fileName'] ?? $indexed_item['upload_filename'] ?? '' ) );
+		$public_url   = $this->client->build_public_asset_url( $path, $filename );
+
+		$this->repository->upsert(
+			$attachment_id,
+			[
+				'asset_kind'       => 'media_item',
+				'local_offloaded'  => $this->cdn_restore_should_create_offloaded_attachment(),
+				'is_protected'     => ! empty( $asset['protected'] ),
+				'upload_path'      => $path,
+				'upload_filename'  => $filename,
+				'sync_status'      => 'uploaded',
+				'asset_id'         => $asset_id,
+				'public_url'       => $public_url,
+				'uploaded_targets' => $this->build_original_uploaded_target_from_cdn_asset( $asset ),
+				'last_synced_at'   => current_time( 'mysql' ),
+				'last_synced_hash' => '',
+				'last_error'       => '',
+			]
+		);
+
+		return [
+			'success' => true,
+			'message' => __( 'Existing Media Library item already represents this Smooth Bundle asset.', 'smooth-cdn-connector' ),
+		];
+	}
+
 	private function restore_cdn_asset_as_media_item( array $asset, bool $upload_image_variants = true, bool $force_asset_location_update = false ): array {
 		$relative_path = $this->build_relative_upload_path_from_cdn_asset( $asset );
 		$filename      = trim( (string) ( $asset['fileName'] ?? '' ) );
@@ -4886,6 +5045,11 @@ class Admin {
 				'success' => false,
 				'message' => __( 'Could not determine the local restore path for this CDN asset.', 'smooth-cdn-connector' ),
 			];
+		}
+
+		$existing_attachment_id = $this->find_existing_attachment_id_for_cdn_asset( $asset, $relative_path );
+		if ( $existing_attachment_id > 0 ) {
+			return $this->mark_existing_attachment_as_restored_cdn_asset( $existing_attachment_id, $asset );
 		}
 
 		$offload_mode = $this->cdn_restore_should_create_offloaded_attachment();

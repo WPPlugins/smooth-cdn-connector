@@ -14,6 +14,7 @@ class Media_Sync {
 	private const ATTACHMENT_METADATA_SYNC_DELAY = 5;
 	private const AUTO_SYNC_STATE_TRANSIENT_KEY = 'smoothcc_auto_sync_state';
 	private const AUTO_SYNC_BATCH_SIZE = 3;
+	private const AUTO_SYNC_CODEBASE_BATCH_SIZE = 30;
 	private const AUTO_SYNC_BATCH_BYTES = 100000000;
 	private const AUTO_SYNC_BATCH_DELAY = 5;
 	private const SYNC_LOCK_OPTION = 'smoothcc_sync_process_lock';
@@ -68,8 +69,10 @@ class Media_Sync {
 	}
 
 	public function maybe_schedule_auto_sync(): void {
-		if ( ! $this->settings->is_connected() || ! $this->settings->get_bool( 'auto_sync_enabled', true ) ) {
+		if ( ! $this->can_run_auto_sync() ) {
 			$this->clear_legacy_scheduled_sync();
+			wp_clear_scheduled_hook( self::AUTO_SYNC_BATCH_HOOK );
+			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 			return;
 		}
 
@@ -97,6 +100,29 @@ class Media_Sync {
 		}
 	}
 
+	public function get_auto_sync_schedule_details(): array {
+		$next           = wp_next_scheduled( self::CRON_HOOK );
+		$last_timestamp = (int) $this->settings->get( 'last_auto_sync_timestamp', 0 );
+
+		if ( $last_timestamp <= 0 ) {
+			$last_sync = trim( (string) $this->settings->get( 'last_auto_sync', '' ) );
+			if ( '' !== $last_sync ) {
+				$parsed = strtotime( $last_sync );
+				if ( false !== $parsed ) {
+					$last_timestamp = (int) $parsed;
+				}
+			}
+		}
+
+		return [
+			'enabled'                 => $this->can_run_auto_sync(),
+			'recurrence'              => $this->resolve_auto_sync_recurrence(),
+			'scheduled'               => false !== $next,
+			'next_timestamp'          => false !== $next ? (int) $next : 0,
+			'last_executed_timestamp' => $last_timestamp,
+		];
+	}
+
 	public function clear_schedule(): void {
 		$this->clear_legacy_scheduled_sync();
 		wp_clear_scheduled_hook( self::IMMEDIATE_SELECTED_SYNC_HOOK );
@@ -113,10 +139,12 @@ class Media_Sync {
 	}
 
 	public function run_scheduled_sync(): void {
-		if ( ! $this->settings->is_connected() ) {
+		if ( ! $this->can_run_auto_sync() ) {
 			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 			return;
 		}
+
+		$this->mark_auto_sync_executed();
 
 		$state = $this->get_auto_sync_state();
 		if ( ! is_array( $state ) || empty( $state['remaining_ids'] ) ) {
@@ -132,7 +160,7 @@ class Media_Sync {
 	}
 
 	public function run_scheduled_sync_batch( $token ): void {
-		if ( ! $this->settings->is_connected() ) {
+		if ( ! $this->can_run_auto_sync() ) {
 			delete_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 			return;
 		}
@@ -802,6 +830,7 @@ class Media_Sync {
 			$local_is_newer = $this->timestamp_is_after_cutoff( $this->resolve_local_item_updated_timestamp( $item ), (string) $summary['last_sync_cutoff'] );
 
 			if ( $cdn_is_newer ) {
+				$this->mark_local_item_as_uploaded_from_cdn_match( $item, $cdn_asset );
 				$summary['assets_skipped'][] = $this->build_sync_plan_combined_row( $item, $cdn_asset, __( 'Same path and filename exists in Smooth Bundle and was updated after last sync.', 'smooth-cdn-connector' ) );
 				continue;
 			}
@@ -811,6 +840,7 @@ class Media_Sync {
 				continue;
 			}
 
+			$this->mark_local_item_as_uploaded_from_cdn_match( $item, $cdn_asset );
 			$summary['assets_skipped'][] = $this->build_sync_plan_combined_row( $item, $cdn_asset, __( 'Already present on both sides.', 'smooth-cdn-connector' ) );
 		}
 
@@ -1164,7 +1194,7 @@ class Media_Sync {
 			$bundle_hash = $this->build_sync_asset_bundle_hash( $attachment_assets );
 
 			if (
-				'uploaded' === (string) ( $item['sync_status'] ?? '' )
+				'uploaded' === $this->resolve_existing_sync_status( $item )
 				&& '' !== $bundle_hash
 				&& $bundle_hash === (string) ( $item['last_synced_hash'] ?? '' )
 			) {
@@ -1332,6 +1362,29 @@ class Media_Sync {
 						'file_size'        => ! empty( $offload_result['offloaded'] ) ? 0 : (int) ( $attachment_context['item']['file_size'] ?? 0 ),
 						'last_synced_hash' => (string) ( $attachment_context['hash'] ?? '' ),
 						'last_error'       => '',
+					]
+				);
+				continue;
+			}
+
+			if ( '' !== $primary_asset_id ) {
+				$summary['synced'] += max( 0, $successful_assets );
+				$error_message = ! empty( $error_messages )
+					? implode( ' | ', array_values( array_unique( $error_messages ) ) )
+					: __( 'Some generated variants could not be uploaded to Smooth Bundle.', 'smooth-cdn-connector' );
+				$summary['errors'][ $attachment_id ] = $error_message;
+				$this->repository->upsert(
+					$attachment_id,
+					[
+						'sync_status'      => 'uploaded',
+						'asset_id'         => $primary_asset_id,
+						'local_offloaded'  => false,
+						'public_url'       => $primary_public_url,
+						'uploaded_targets' => array_values( $uploaded_targets ),
+						'last_synced_at'   => current_time( 'mysql' ),
+						'file_size'        => (int) ( $attachment_context['item']['file_size'] ?? 0 ),
+						'last_synced_hash' => (string) ( $attachment_context['hash'] ?? '' ),
+						'last_error'       => $error_message,
 					]
 				);
 				continue;
@@ -1513,6 +1566,47 @@ class Media_Sync {
 		return $filtered;
 	}
 
+	private function mark_local_item_as_uploaded_from_cdn_match( array $item, array $cdn_asset ): void {
+		$attachment_id = (int) ( $item['attachment_id'] ?? 0 );
+		if ( 0 === $attachment_id ) {
+			return;
+		}
+
+		$asset_id = $this->extract_cdn_asset_id( $cdn_asset );
+		$filename = $this->extract_cdn_asset_filename( $cdn_asset );
+		$path     = $this->normalize_cdn_asset_directory_path( $this->extract_cdn_asset_path( $cdn_asset ) );
+		if ( '' === $asset_id || '' === $filename ) {
+			return;
+		}
+
+		$bundle_hash = trim( (string) ( $item['last_synced_hash'] ?? '' ) );
+		if ( '' === $bundle_hash ) {
+			$assets = $this->build_sync_assets_for_item( $item );
+			if ( ! empty( $assets ) ) {
+				$bundle_hash = $this->build_sync_asset_bundle_hash( $assets );
+			}
+		}
+
+		$this->repository->upsert(
+			$attachment_id,
+			[
+				'sync_status'      => 'uploaded',
+				'asset_id'         => $asset_id,
+				'public_url'       => $this->client->build_public_asset_url( $path, $filename ),
+				'uploaded_targets' => [
+					[
+						'path'      => $path,
+						'filename'  => $filename,
+						'asset_id'  => $asset_id,
+					],
+				],
+				'last_synced_at'   => current_time( 'mysql' ),
+				'last_synced_hash' => $bundle_hash,
+				'last_error'       => '',
+			]
+		);
+	}
+
 	private function resolve_sync_plan_last_sync_cutoff(): string {
 		if ( $this->repository->count_uploaded_assets() <= 0 ) {
 			return '';
@@ -1612,6 +1706,21 @@ class Media_Sync {
 		$filename = $this->extract_cdn_asset_filename( $asset );
 
 		return $this->build_location_key( $path, $filename );
+	}
+
+	private function extract_cdn_asset_id( array $asset ): string {
+		foreach ( [ 'id', '_id', 'asset_id', 'assetId', 'uuid' ] as $key ) {
+			if ( ! is_scalar( $asset[ $key ] ?? null ) ) {
+				continue;
+			}
+
+			$value = trim( (string) $asset[ $key ] );
+			if ( '' !== $value ) {
+				return sanitize_text_field( $value );
+			}
+		}
+
+		return '';
 	}
 
 	private function build_location_key( string $path, string $filename ): string {
@@ -3105,12 +3214,7 @@ class Media_Sync {
 		}
 
 		$sync_status = trim( (string) ( $existing['sync_status'] ?? '' ) );
-		$preserved_statuses = [ 'upload_failed', 'not_selected' ];
-		if ( $preserve_unsupported ) {
-			$preserved_statuses[] = 'unsupported';
-		}
-
-		if ( in_array( $sync_status, $preserved_statuses, true ) ) {
+		if ( 'not_selected' === $sync_status || ( $preserve_unsupported && 'unsupported' === $sync_status ) ) {
 			return $sync_status;
 		}
 
@@ -3118,8 +3222,9 @@ class Media_Sync {
 		$public_url     = trim( (string) ( $existing['public_url'] ?? '' ) );
 		$last_synced_at = trim( (string) ( $existing['last_synced_at'] ?? '' ) );
 		$last_hash      = trim( (string) ( $existing['last_synced_hash'] ?? '' ) );
+		$uploaded_targets = isset( $existing['uploaded_targets'] ) && is_array( $existing['uploaded_targets'] ) ? $existing['uploaded_targets'] : [];
 
-		if ( '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || '' !== $last_hash ) {
+		if ( '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || '' !== $last_hash || ! empty( $uploaded_targets ) ) {
 			return 'uploaded';
 		}
 
@@ -3801,6 +3906,20 @@ class Media_Sync {
 		return self::ATTACHMENT_METADATA_SYNC_TRANSIENT_PREFIX . $attachment_id;
 	}
 
+	private function can_run_auto_sync(): bool {
+		return $this->settings->is_connected() && $this->settings->get_bool( 'auto_sync_enabled', true );
+	}
+
+	private function mark_auto_sync_executed(): void {
+		$timestamp = time();
+		$this->settings->update(
+			[
+				'last_auto_sync'           => wp_date( 'Y-m-d H:i:s', $timestamp ),
+				'last_auto_sync_timestamp' => $timestamp,
+			]
+		);
+	}
+
 	private function get_auto_sync_state(): ?array {
 		$state = get_transient( self::AUTO_SYNC_STATE_TRANSIENT_KEY );
 
@@ -3897,9 +4016,10 @@ class Media_Sync {
 	}
 
 	private function select_auto_sync_batch_ids( array $attachment_ids ): array {
-		$chunk       = [];
-		$bytes       = 0;
-		$items       = $this->repository->find_by_ids( $attachment_ids );
+		$chunk            = [];
+		$bytes            = 0;
+		$chunk_asset_kind = '';
+		$items            = $this->repository->find_by_ids( $attachment_ids );
 		$items_by_id = [];
 
 		foreach ( $items as $item ) {
@@ -3916,21 +4036,26 @@ class Media_Sync {
 			}
 
 			$item      = isset( $items_by_id[ $attachment_id ] ) && is_array( $items_by_id[ $attachment_id ] ) ? $items_by_id[ $attachment_id ] : [];
+			$asset_kind = sanitize_key( (string) ( $item['asset_kind'] ?? self::ASSET_KIND_MEDIA_ITEM ) );
+			$asset_kind = self::ASSET_KIND_ENQUEUED_ASSET === $asset_kind ? self::ASSET_KIND_ENQUEUED_ASSET : self::ASSET_KIND_MEDIA_ITEM;
 			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
 			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
+			$max_items = self::ASSET_KIND_ENQUEUED_ASSET === $asset_kind ? self::AUTO_SYNC_CODEBASE_BATCH_SIZE : self::AUTO_SYNC_BATCH_SIZE;
 
 			if (
 				! empty( $chunk )
 				&& (
-					count( $chunk ) >= self::AUTO_SYNC_BATCH_SIZE
+					$asset_kind !== $chunk_asset_kind
+					|| count( $chunk ) >= $max_items
 					|| ( $bytes + $file_size ) > self::AUTO_SYNC_BATCH_BYTES
 				)
 			) {
 				break;
 			}
 
-			$chunk[] = $attachment_id;
-			$bytes  += max( 0, $file_size );
+			$chunk_asset_kind = $asset_kind;
+			$chunk[]          = $attachment_id;
+			$bytes           += max( 0, $file_size );
 		}
 
 		return $chunk;

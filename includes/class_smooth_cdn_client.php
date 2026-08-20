@@ -14,13 +14,16 @@ class Smooth_CDN_Client {
 	private const CDN_UPLOAD_URL = 'https://api.smoothbundle.com/upload/bulk';
 	private const CDN_UPLOAD_HOST = 'api.smoothbundle.com';
 	private const PUBLIC_CDN_HOST = 'cdn.smoothbundle.com';
-	private const BULK_UPLOAD_CHUNK_SIZE = 3;
+	private const BULK_UPLOAD_CHUNK_SIZE = 10;
 	private const BULK_UPLOAD_CHUNK_BYTES = 100000000;
 	private const MAX_UPLOAD_PARALLEL_REQUESTS = 3;
 	private const VARIANT_UPLOAD_CHUNK_SIZE = 10;
 	private const VARIANT_UPLOAD_CHUNK_BYTES = 100000000;
 	private const MAX_SYNC_UPLOAD_SECONDS = 45;
-	private const BULK_DELETE_CHUNK_SIZE = 10;
+	private const BULK_DELETE_CHUNK_SIZE = 3;
+	private const BULK_UPDATE_CHUNK_SIZE = 10;
+	private const BULK_DELETE_MAX_ATTEMPTS = 4;
+	private const BULK_DELETE_RETRY_BASE_DELAY_US = 250000;
 	private const STATUS_CACHE_TTL = 600;
 	private const STATUS_CACHE_TRANSIENT_PREFIX = 'smoothcc_status_payload_';
 	private const ARCHIVE_UPLOAD_EXTENSIONS = [
@@ -87,6 +90,8 @@ class Smooth_CDN_Client {
 	];
 
 	private Settings $settings;
+	private ?array $project_assets_cache = null;
+
 	public function __construct( Settings $settings ) {
 		$this->settings = $settings;
 	}
@@ -1143,16 +1148,7 @@ class Smooth_CDN_Client {
 		$chunks        = array_chunk( array_values( $normalized_assets ), self::BULK_DELETE_CHUNK_SIZE );
 
 		foreach ( $chunks as $asset_chunk ) {
-			$response = $this->request_json(
-				'DELETE',
-				sprintf( '/api/projects/%s/assets/bulk', rawurlencode( $project_id ) ),
-				[
-					'assets' => $asset_chunk,
-				],
-				[
-					'Authorization' => 'Bearer ' . $token,
-				]
-			);
+			$response = $this->request_bulk_asset_delete_chunk( $project_id, $asset_chunk, $token );
 
 			if ( empty( $response['success'] ) ) {
 				$error_message = trim( (string) ( $response['message'] ?? '' ) );
@@ -1187,6 +1183,46 @@ class Smooth_CDN_Client {
 			'deleted' => $deleted_count,
 			'data'    => $responses,
 		];
+	}
+
+	private function request_bulk_asset_delete_chunk( string $project_id, array $asset_chunk, string $token ): array {
+		$attempt  = 0;
+		$response = [];
+
+		do {
+			++$attempt;
+			$response = $this->request_json(
+				'DELETE',
+				sprintf( '/api/projects/%s/assets/bulk', rawurlencode( $project_id ) ),
+				[
+					'assets' => $asset_chunk,
+				],
+				[
+					'Authorization' => 'Bearer ' . $token,
+				]
+			);
+
+			if ( ! empty( $response['success'] ) || ! $this->is_concurrent_object_rate_limit_response( $response ) || $attempt >= self::BULK_DELETE_MAX_ATTEMPTS ) {
+				return $response;
+			}
+
+			usleep( self::BULK_DELETE_RETRY_BASE_DELAY_US * $attempt );
+		} while ( true );
+	}
+
+	private function is_concurrent_object_rate_limit_response( array $response ): bool {
+		$message = strtolower(
+			trim(
+				(string) ( $response['message'] ?? '' )
+				. ' '
+				. (string) ( $response['details'] ?? '' )
+				. ' '
+				. (string) ( $response['error'] ?? '' )
+			)
+		);
+
+		return false !== strpos( $message, 'reduce your concurrent request rate for the same object' )
+			|| false !== strpos( $message, '10058' );
 	}
 
 	public function update_assets_protection_bulk( array $asset_ids, bool $is_protected ): array {
@@ -1235,7 +1271,7 @@ class Smooth_CDN_Client {
 
 		$updated_count = 0;
 		$responses     = [];
-		$chunks        = array_chunk( $normalized_asset_ids, self::BULK_DELETE_CHUNK_SIZE );
+		$chunks        = array_chunk( $normalized_asset_ids, self::BULK_UPDATE_CHUNK_SIZE );
 
 		foreach ( $chunks as $asset_id_chunk ) {
 			$response = $this->request_json(
@@ -2411,6 +2447,7 @@ class Smooth_CDN_Client {
 	private function extract_asset_id_from_upload_payload( array $data ): string {
 		$candidates = [
 			$data['id'] ?? '',
+			$data['_id'] ?? '',
 			$data['asset_id'] ?? '',
 			$data['assetId'] ?? '',
 			$data['uuid'] ?? '',
@@ -2418,24 +2455,38 @@ class Smooth_CDN_Client {
 
 		if ( isset( $data['asset'] ) && is_array( $data['asset'] ) ) {
 			$candidates[] = $data['asset']['id'] ?? '';
+			$candidates[] = $data['asset']['_id'] ?? '';
 			$candidates[] = $data['asset']['asset_id'] ?? '';
 			$candidates[] = $data['asset']['assetId'] ?? '';
+			$candidates[] = $data['asset']['uuid'] ?? '';
 		}
 
 		if ( isset( $data['data'] ) && is_array( $data['data'] ) ) {
 			$candidates[] = $data['data']['id'] ?? '';
+			$candidates[] = $data['data']['_id'] ?? '';
 			$candidates[] = $data['data']['asset_id'] ?? '';
 			$candidates[] = $data['data']['assetId'] ?? '';
+			$candidates[] = $data['data']['uuid'] ?? '';
+
+			if ( isset( $data['data']['asset'] ) && is_array( $data['data']['asset'] ) ) {
+				$candidates[] = $data['data']['asset']['id'] ?? '';
+				$candidates[] = $data['data']['asset']['_id'] ?? '';
+				$candidates[] = $data['data']['asset']['asset_id'] ?? '';
+				$candidates[] = $data['data']['asset']['assetId'] ?? '';
+				$candidates[] = $data['data']['asset']['uuid'] ?? '';
+			}
 		}
 
 		if ( isset( $data['response'] ) && is_array( $data['response'] ) ) {
 			$candidates[] = $data['response']['id'] ?? '';
+			$candidates[] = $data['response']['_id'] ?? '';
 			$candidates[] = $data['response']['asset_id'] ?? '';
 			$candidates[] = $data['response']['assetId'] ?? '';
 			$candidates[] = $data['response']['uuid'] ?? '';
 
 			if ( isset( $data['response']['asset'] ) && is_array( $data['response']['asset'] ) ) {
 				$candidates[] = $data['response']['asset']['id'] ?? '';
+				$candidates[] = $data['response']['asset']['_id'] ?? '';
 				$candidates[] = $data['response']['asset']['asset_id'] ?? '';
 				$candidates[] = $data['response']['asset']['assetId'] ?? '';
 				$candidates[] = $data['response']['asset']['uuid'] ?? '';
@@ -2443,12 +2494,14 @@ class Smooth_CDN_Client {
 
 			if ( isset( $data['response']['data'] ) && is_array( $data['response']['data'] ) ) {
 				$candidates[] = $data['response']['data']['id'] ?? '';
+				$candidates[] = $data['response']['data']['_id'] ?? '';
 				$candidates[] = $data['response']['data']['asset_id'] ?? '';
 				$candidates[] = $data['response']['data']['assetId'] ?? '';
 				$candidates[] = $data['response']['data']['uuid'] ?? '';
 
 				if ( isset( $data['response']['data']['asset'] ) && is_array( $data['response']['data']['asset'] ) ) {
 					$candidates[] = $data['response']['data']['asset']['id'] ?? '';
+					$candidates[] = $data['response']['data']['asset']['_id'] ?? '';
 					$candidates[] = $data['response']['data']['asset']['asset_id'] ?? '';
 					$candidates[] = $data['response']['data']['asset']['assetId'] ?? '';
 					$candidates[] = $data['response']['data']['asset']['uuid'] ?? '';
@@ -2887,7 +2940,7 @@ class Smooth_CDN_Client {
 		$asset_ids_by_key    = $this->extract_bulk_media_asset_ids_from_upload_payload( $payload, $prepared_assets );
 		$asset_errors_by_key = $this->extract_bulk_media_asset_errors_from_upload_payload( $payload, $prepared_assets );
 
-		if ( empty( $response['success'] ) && empty( $asset_ids_by_key ) ) {
+		if ( empty( $response['success'] ) && empty( $asset_ids_by_key ) && ! $this->payload_mentions_existing_asset_conflict( $payload ) ) {
 			foreach ( $prepared_assets as $chunk_asset ) {
 				$asset_key = (string) ( $chunk_asset['id'] ?? '' );
 				if ( '' === $asset_key ) {
@@ -2916,6 +2969,31 @@ class Smooth_CDN_Client {
 					? $asset_errors_by_key[ $asset_key ]
 					: [];
 
+				if ( $this->payload_mentions_existing_asset_conflict( $error_payload ) || $this->payload_mentions_existing_asset_conflict( $payload ) ) {
+					$asset_id = $this->extract_asset_id_from_upload_payload( $error_payload );
+					if ( '' === $asset_id && isset( $error_payload['row'] ) && is_array( $error_payload['row'] ) ) {
+						$asset_id = $this->extract_asset_id_from_upload_payload( $error_payload['row'] );
+					}
+				}
+
+				if ( '' === $asset_id && ( $this->payload_mentions_existing_asset_conflict( $error_payload ) || $this->payload_mentions_existing_asset_conflict( $payload ) ) ) {
+					$asset_id = $this->find_existing_project_asset_id_by_upload_location(
+						(string) ( $chunk_asset['path'] ?? $path ),
+						(string) ( $chunk_asset['filename'] ?? '' )
+					);
+					if ( '' !== $asset_id ) {
+						$results[ $asset_key ] = [
+							'success' => true,
+							'message' => __( 'Media already exists in Smooth Bundle.', 'smooth-cdn-connector' ),
+							'data'    => [
+								'asset_id'   => $asset_id,
+								'public_url' => $this->build_public_asset_url( $path, (string) ( $chunk_asset['filename'] ?? '' ) ),
+							],
+						];
+						continue;
+					}
+				}
+
 				$results[ $asset_key ] = [
 					'success' => false,
 					'message' => (string) ( $error_payload['message'] ?? __( 'Media uploaded but could not read asset identifier from bulk upload response.', 'smooth-cdn-connector' ) ),
@@ -2935,6 +3013,117 @@ class Smooth_CDN_Client {
 		}
 
 		return $results;
+	}
+
+	private function payload_mentions_existing_asset_conflict( array $payload ): bool {
+		$status = isset( $payload['status'] ) && is_numeric( $payload['status'] ) ? (int) $payload['status'] : 0;
+		if ( 409 === $status ) {
+			return true;
+		}
+
+		foreach ( [ 'error', 'message', 'details' ] as $key ) {
+			$value = isset( $payload[ $key ] ) && is_scalar( $payload[ $key ] ) ? strtolower( (string) $payload[ $key ] ) : '';
+			if ( false !== strpos( $value, 'already exists' ) || false !== strpos( $value, 'already exist' ) ) {
+				return true;
+			}
+		}
+
+		foreach ( $payload as $value ) {
+			if ( is_array( $value ) && $this->payload_mentions_existing_asset_conflict( $value ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function find_existing_project_asset_id_by_upload_location( string $path, string $filename ): string {
+		$location_key = $this->build_asset_upload_location_key( $path, $filename );
+		if ( '' === $location_key ) {
+			return '';
+		}
+
+		foreach ( $this->get_cached_project_assets_for_upload_lookup() as $asset ) {
+			if ( ! is_array( $asset ) ) {
+				continue;
+			}
+
+			$asset_location_key = $this->build_asset_upload_location_key(
+				$this->extract_project_asset_path( $asset ),
+				$this->extract_project_asset_filename( $asset )
+			);
+			if ( $location_key !== $asset_location_key ) {
+				continue;
+			}
+
+			return $this->extract_asset_id_from_upload_payload( $asset );
+		}
+
+		return '';
+	}
+
+	private function get_cached_project_assets_for_upload_lookup(): array {
+		if ( null !== $this->project_assets_cache ) {
+			return $this->project_assets_cache;
+		}
+
+		$response = $this->get_project_assets();
+		if ( empty( $response['success'] ) ) {
+			$this->project_assets_cache = [];
+
+			return $this->project_assets_cache;
+		}
+
+		$this->project_assets_cache = $this->normalize_project_assets_payload_for_upload_lookup( $response['data'] ?? [] );
+
+		return $this->project_assets_cache;
+	}
+
+	private function normalize_project_assets_payload_for_upload_lookup( $payload ): array {
+		if ( ! is_array( $payload ) ) {
+			return [];
+		}
+
+		if ( isset( $payload['data'] ) && is_array( $payload['data'] ) ) {
+			return $this->normalize_project_assets_payload_for_upload_lookup( $payload['data'] );
+		}
+
+		foreach ( [ 'assets', 'items', 'results', 'rows' ] as $key ) {
+			if ( isset( $payload[ $key ] ) && is_array( $payload[ $key ] ) ) {
+				return $this->normalize_project_assets_payload_for_upload_lookup( $payload[ $key ] );
+			}
+		}
+
+		$assets = [];
+		foreach ( $payload as $value ) {
+			if ( is_array( $value ) ) {
+				$assets[] = $value;
+			}
+		}
+
+		return $assets;
+	}
+
+	private function extract_project_asset_path( array $asset ): string {
+		foreach ( [ 'path', 'directory', 'folder' ] as $key ) {
+			$value = isset( $asset[ $key ] ) && is_scalar( $asset[ $key ] ) ? trim( (string) $asset[ $key ] ) : '';
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+
+		return '';
+	}
+
+	private function extract_project_asset_filename( array $asset ): string {
+		foreach ( [ 'fileName', 'filename', 'file_name', 'name', 'slug' ] as $key ) {
+			$value = isset( $asset[ $key ] ) && is_scalar( $asset[ $key ] ) ? trim( (string) $asset[ $key ] ) : '';
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+
+		return '';
 	}
 
 	private function execute_prepared_media_upload_requests( array $prepared_requests ): array {
@@ -3033,6 +3222,7 @@ class Smooth_CDN_Client {
 
 	private function extract_bulk_media_asset_ids_from_payload_rows( array $payload, array $chunk ): array {
 		$rows                   = $this->extract_bulk_upload_rows_from_payload( $payload );
+		$asset_keys_by_index    = $this->build_asset_keys_by_upload_index( $chunk );
 		$asset_keys_by_location = [];
 		$asset_keys_by_file     = [];
 		$all_asset_keys         = [];
@@ -3086,7 +3276,7 @@ class Smooth_CDN_Client {
 				continue;
 			}
 
-			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
+			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_index, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
 			if ( '' === $asset_key ) {
 				continue;
 			}
@@ -3108,6 +3298,7 @@ class Smooth_CDN_Client {
 
 	private function extract_bulk_media_asset_errors_from_payload_rows( array $payload, array $chunk ): array {
 		$rows                   = $this->extract_bulk_upload_rows_from_payload( $payload );
+		$asset_keys_by_index    = $this->build_asset_keys_by_upload_index( $chunk );
 		$asset_keys_by_location = [];
 		$asset_keys_by_file     = [];
 		$all_asset_keys         = [];
@@ -3161,7 +3352,7 @@ class Smooth_CDN_Client {
 				continue;
 			}
 
-			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
+			$asset_key = $this->resolve_chunk_asset_key_for_upload_row( $row, $all_asset_keys, $asset_keys_by_index, $asset_keys_by_location, $asset_keys_by_file, $remaining_keys );
 			if ( '' === $asset_key ) {
 				continue;
 			}
@@ -3169,6 +3360,7 @@ class Smooth_CDN_Client {
 			$result[ $asset_key ] = [
 				'message' => $error_message,
 				'details' => '',
+				'row'     => $row,
 			];
 		}
 
@@ -3256,6 +3448,27 @@ class Smooth_CDN_Client {
 		return $rows;
 	}
 
+	private function build_asset_keys_by_upload_index( array $chunk ): array {
+		$asset_keys_by_index = [];
+		$index               = 0;
+
+		foreach ( $chunk as $chunk_asset ) {
+			if ( ! is_array( $chunk_asset ) ) {
+				continue;
+			}
+
+			$asset_key = trim( (string) ( $chunk_asset['id'] ?? '' ) );
+			if ( '' === $asset_key ) {
+				continue;
+			}
+
+			$asset_keys_by_index[ $index ] = $asset_key;
+			++$index;
+		}
+
+		return $asset_keys_by_index;
+	}
+
 	private function extract_nested_bulk_upload_variant_rows( array $payload ): array {
 		$rows = [];
 
@@ -3281,12 +3494,22 @@ class Smooth_CDN_Client {
 		return $rows;
 	}
 
-	private function resolve_chunk_asset_key_for_upload_row( array $row, array $all_asset_keys, array &$asset_keys_by_location, array &$asset_keys_by_file, array &$remaining_keys ): string {
+	private function resolve_chunk_asset_key_for_upload_row( array $row, array $all_asset_keys, array $asset_keys_by_index, array &$asset_keys_by_location, array &$asset_keys_by_file, array &$remaining_keys ): string {
 		$asset_key_candidate = isset( $row['id'] ) && is_scalar( $row['id'] ) ? trim( (string) $row['id'] ) : '';
 		if ( '' !== $asset_key_candidate && in_array( $asset_key_candidate, $all_asset_keys, true ) ) {
 			$this->remove_asset_key_from_remaining_list( $remaining_keys, $asset_key_candidate );
 
 			return $asset_key_candidate;
+		}
+
+		$row_index = $this->extract_upload_row_index( $row );
+		if ( null !== $row_index && isset( $asset_keys_by_index[ $row_index ] ) ) {
+			$asset_key = (string) $asset_keys_by_index[ $row_index ];
+			if ( '' !== $asset_key && in_array( $asset_key, $remaining_keys, true ) ) {
+				$this->remove_asset_key_from_remaining_list( $remaining_keys, $asset_key );
+
+				return $asset_key;
+			}
 		}
 
 		$location_key = $this->extract_upload_row_location_key( $row );
@@ -3318,11 +3541,24 @@ class Smooth_CDN_Client {
 		return '';
 	}
 
+	private function extract_upload_row_index( array $row ): ?int {
+		foreach ( [ 'index', 'assetIndex', 'asset_index', 'fileIndex', 'file_index' ] as $key ) {
+			if ( isset( $row[ $key ] ) && is_numeric( $row[ $key ] ) ) {
+				$index = (int) $row[ $key ];
+
+				return $index >= 0 ? $index : null;
+			}
+		}
+
+		return null;
+	}
+
 	private function extract_upload_row_location_key( array $row ): string {
 		$path_candidates = [
 			$row['path'] ?? '',
 		];
 		$filename_candidates = [
+			$row['variant'] ?? '',
 			$row['file'] ?? '',
 			$row['file_name'] ?? '',
 			$row['fileName'] ?? '',
@@ -3332,6 +3568,7 @@ class Smooth_CDN_Client {
 		];
 
 		if ( isset( $row['asset'] ) && is_array( $row['asset'] ) ) {
+			$filename_candidates[] = $row['asset']['variant'] ?? '';
 			$path_candidates[] = $row['asset']['path'] ?? '';
 			$filename_candidates[] = $row['asset']['file'] ?? '';
 			$filename_candidates[] = $row['asset']['file_name'] ?? '';
@@ -3343,6 +3580,7 @@ class Smooth_CDN_Client {
 
 		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
 			$path_candidates[] = $row['response']['path'] ?? '';
+			$filename_candidates[] = $row['response']['variant'] ?? '';
 			$filename_candidates[] = $row['response']['file'] ?? '';
 			$filename_candidates[] = $row['response']['file_name'] ?? '';
 			$filename_candidates[] = $row['response']['fileName'] ?? '';
@@ -3352,6 +3590,7 @@ class Smooth_CDN_Client {
 
 			if ( isset( $row['response']['asset'] ) && is_array( $row['response']['asset'] ) ) {
 				$path_candidates[] = $row['response']['asset']['path'] ?? '';
+				$filename_candidates[] = $row['response']['asset']['variant'] ?? '';
 				$filename_candidates[] = $row['response']['asset']['file'] ?? '';
 				$filename_candidates[] = $row['response']['asset']['file_name'] ?? '';
 				$filename_candidates[] = $row['response']['asset']['fileName'] ?? '';
@@ -3362,6 +3601,7 @@ class Smooth_CDN_Client {
 
 			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
 				$path_candidates[] = $row['response']['data']['path'] ?? '';
+				$filename_candidates[] = $row['response']['data']['variant'] ?? '';
 				$filename_candidates[] = $row['response']['data']['file'] ?? '';
 				$filename_candidates[] = $row['response']['data']['file_name'] ?? '';
 				$filename_candidates[] = $row['response']['data']['fileName'] ?? '';
@@ -3371,6 +3611,7 @@ class Smooth_CDN_Client {
 
 				if ( isset( $row['response']['data']['asset'] ) && is_array( $row['response']['data']['asset'] ) ) {
 					$path_candidates[] = $row['response']['data']['asset']['path'] ?? '';
+					$filename_candidates[] = $row['response']['data']['asset']['variant'] ?? '';
 					$filename_candidates[] = $row['response']['data']['asset']['file'] ?? '';
 					$filename_candidates[] = $row['response']['data']['asset']['file_name'] ?? '';
 					$filename_candidates[] = $row['response']['data']['asset']['fileName'] ?? '';
@@ -3399,6 +3640,7 @@ class Smooth_CDN_Client {
 
 	private function extract_upload_row_filename_key( array $row ): string {
 		$candidates = [
+			$row['variant'] ?? '',
 			$row['file'] ?? '',
 			$row['file_name'] ?? '',
 			$row['fileName'] ?? '',
@@ -3409,6 +3651,7 @@ class Smooth_CDN_Client {
 		];
 
 		if ( isset( $row['asset'] ) && is_array( $row['asset'] ) ) {
+			$candidates[] = $row['asset']['variant'] ?? '';
 			$candidates[] = $row['asset']['file'] ?? '';
 			$candidates[] = $row['asset']['file_name'] ?? '';
 			$candidates[] = $row['asset']['fileName'] ?? '';
@@ -3419,6 +3662,7 @@ class Smooth_CDN_Client {
 		}
 
 		if ( isset( $row['response'] ) && is_array( $row['response'] ) ) {
+			$candidates[] = $row['response']['variant'] ?? '';
 			$candidates[] = $row['response']['file'] ?? '';
 			$candidates[] = $row['response']['file_name'] ?? '';
 			$candidates[] = $row['response']['fileName'] ?? '';
@@ -3428,6 +3672,7 @@ class Smooth_CDN_Client {
 			$candidates[] = $row['response']['path'] ?? '';
 
 			if ( isset( $row['response']['asset'] ) && is_array( $row['response']['asset'] ) ) {
+				$candidates[] = $row['response']['asset']['variant'] ?? '';
 				$candidates[] = $row['response']['asset']['file'] ?? '';
 				$candidates[] = $row['response']['asset']['file_name'] ?? '';
 				$candidates[] = $row['response']['asset']['fileName'] ?? '';
@@ -3438,6 +3683,7 @@ class Smooth_CDN_Client {
 			}
 
 			if ( isset( $row['response']['data'] ) && is_array( $row['response']['data'] ) ) {
+				$candidates[] = $row['response']['data']['variant'] ?? '';
 				$candidates[] = $row['response']['data']['file'] ?? '';
 				$candidates[] = $row['response']['data']['file_name'] ?? '';
 				$candidates[] = $row['response']['data']['fileName'] ?? '';
@@ -3447,6 +3693,7 @@ class Smooth_CDN_Client {
 				$candidates[] = $row['response']['data']['path'] ?? '';
 
 				if ( isset( $row['response']['data']['asset'] ) && is_array( $row['response']['data']['asset'] ) ) {
+					$candidates[] = $row['response']['data']['asset']['variant'] ?? '';
 					$candidates[] = $row['response']['data']['asset']['file'] ?? '';
 					$candidates[] = $row['response']['data']['asset']['file_name'] ?? '';
 					$candidates[] = $row['response']['data']['asset']['fileName'] ?? '';

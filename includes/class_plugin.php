@@ -23,10 +23,10 @@ class Plugin {
 		$this->sync->hooks();
 		$this->admin->hooks();
 
+		add_action( 'init', [ $this, 'maybe_prepare_plugin_connection' ], 4 );
 		add_action( 'init', [ $this, 'maybe_initialize_sync_defaults' ], 5 );
 		add_action( 'init', [ $this, 'maybe_enable_auto_sync_defaults' ], 6 );
 		add_action( 'init', [ $this, 'maybe_manage_sync_schedule' ] );
-		add_action( 'init', [ $this, 'maybe_prepare_plugin_connection' ], 20 );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_after_activation' ] );
 	}
 

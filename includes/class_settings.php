@@ -36,6 +36,8 @@ class Settings {
 			'sync_defaults_initialized'    => false,
 			'last_sync'                    => '',
 			'last_sync_timestamp'          => 0,
+			'last_auto_sync'               => '',
+			'last_auto_sync_timestamp'     => 0,
 		];
 	}
 
@@ -206,6 +208,8 @@ class Settings {
 			'sync_defaults_initialized'    => false,
 			'last_sync'                    => sanitize_text_field( (string) ( $legacy['last_sync'] ?? '' ) ),
 			'last_sync_timestamp'          => 0,
+			'last_auto_sync'               => '',
+			'last_auto_sync_timestamp'     => 0,
 		];
 
 		update_option( self::OPTION_KEY, array_merge( $this->defaults(), $migrated ), false );

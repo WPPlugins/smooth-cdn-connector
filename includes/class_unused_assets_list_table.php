@@ -12,8 +12,6 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 
 class Unused_Assets_List_Table extends WP_List_Table {
 	private array $all_items = [];
-	private string $last_used_filter = 'all';
-	private string $last_used_filter_query_arg = 'last_used_filter';
 	private string $page_query_arg = 'paged_unused_assets';
 	private string $page_slug = 'smooth-cdn-connector--unused-assets';
 	private int $per_page = 20;
@@ -27,15 +25,9 @@ class Unused_Assets_List_Table extends WP_List_Table {
 			]
 		);
 
-		$this->last_used_filter_query_arg = isset( $args['last_used_filter_query_arg'] ) ? sanitize_key( (string) $args['last_used_filter_query_arg'] ) : 'last_used_filter';
-		$this->page_query_arg             = isset( $args['page_query_arg'] ) ? sanitize_key( (string) $args['page_query_arg'] ) : 'paged_unused_assets';
-		$this->page_slug                  = isset( $args['page_slug'] ) ? sanitize_key( (string) $args['page_slug'] ) : 'smooth-cdn-connector--unused-assets';
-		$this->per_page                   = isset( $args['per_page'] ) ? max( 1, (int) $args['per_page'] ) : 20;
-		$this->last_used_filter           = $this->read_request_key_param( $this->last_used_filter_query_arg, 'all' );
-
-		if ( ! in_array( $this->last_used_filter, [ 'all', 'never' ], true ) ) {
-			$this->last_used_filter = 'all';
-		}
+		$this->page_query_arg = isset( $args['page_query_arg'] ) ? sanitize_key( (string) $args['page_query_arg'] ) : 'paged_unused_assets';
+		$this->page_slug      = isset( $args['page_slug'] ) ? sanitize_key( (string) $args['page_slug'] ) : 'smooth-cdn-connector--unused-assets';
+		$this->per_page       = isset( $args['per_page'] ) ? max( 1, (int) $args['per_page'] ) : 20;
 	}
 
 	public function set_items( array $items ): void {
@@ -68,17 +60,11 @@ class Unused_Assets_List_Table extends WP_List_Table {
 	}
 
 	public function no_items(): void {
-		if ( 'never' === $this->last_used_filter ) {
-			esc_html_e( 'No assets match the selected filter.', 'smooth-cdn-connector' );
-			return;
-		}
-
-		esc_html_e( 'No assets found.', 'smooth-cdn-connector' );
+		esc_html_e( 'No unused assets found.', 'smooth-cdn-connector' );
 	}
 
 	public function prepare_items(): void {
-		$items = $this->filter_items( $this->all_items );
-		$items = $this->sort_items( $items );
+		$items = $this->sort_items( $this->all_items );
 
 		$total_items  = count( $items );
 		$current_page = $this->get_pagenum();
@@ -124,17 +110,6 @@ class Unused_Assets_List_Table extends WP_List_Table {
 		return array_values( array_unique( $args ) );
 	}
 
-	public function get_current_last_used_filter(): string {
-		return $this->last_used_filter;
-	}
-
-	public function get_last_used_filter_options(): array {
-		return [
-			'all'   => __( 'Used anytime', 'smooth-cdn-connector' ),
-			'never' => __( 'Never used', 'smooth-cdn-connector' ),
-		];
-	}
-
 	public function get_pagenum() {
 		$page_number = $this->read_request_int_param( $this->page_query_arg, 0 );
 
@@ -143,21 +118,6 @@ class Unused_Assets_List_Table extends WP_List_Table {
 		}
 
 		return $page_number;
-	}
-
-	private function filter_items( array $items ): array {
-		return array_values(
-			array_filter(
-				$items,
-				function ( array $item ): bool {
-					if ( 'never' === $this->last_used_filter && ! empty( $item['has_usage'] ) ) {
-						return false;
-					}
-
-					return true;
-				}
-			)
-		);
 	}
 
 	private function sort_items( array $items ): array {
