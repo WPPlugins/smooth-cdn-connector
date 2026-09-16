@@ -2171,6 +2171,8 @@ class Media_Sync {
 			return $assets;
 		}
 
+		$metadata = $this->maybe_regenerate_missing_image_subsizes( $attachment_id, $file_path, $metadata );
+
 		if ( empty( $metadata['sizes'] ) || ! is_array( $metadata['sizes'] ) ) {
 			$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 			return $assets;
@@ -2226,6 +2228,72 @@ class Media_Sync {
 		$this->persist_file_hash_cache_if_changed( $attachment_id, $item, $file_hash_cache );
 
 		return $this->dedupe_sync_assets_by_location( $assets );
+	}
+
+	private function maybe_regenerate_missing_image_subsizes( int $attachment_id, string $file_path, array $metadata ): array {
+		if ( $attachment_id <= 0 || '' === $file_path || ! is_file( $file_path ) || ! wp_attachment_is_image( $attachment_id ) ) {
+			return $metadata;
+		}
+
+		$original_directory = wp_normalize_path( dirname( $file_path ) );
+		$sizes              = isset( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ? $metadata['sizes'] : [];
+		$has_missing_file   = false;
+
+		if ( ! function_exists( 'wp_update_image_subsizes' ) || ! function_exists( 'wp_get_missing_image_subsizes' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/image.php';
+		}
+
+		if ( ! function_exists( 'wp_update_image_subsizes' ) || ! function_exists( 'wp_get_missing_image_subsizes' ) ) {
+			return $metadata;
+		}
+
+		foreach ( $sizes as $size_meta ) {
+			if ( ! is_array( $size_meta ) ) {
+				continue;
+			}
+
+			$size_filename = trim( (string) ( $size_meta['file'] ?? '' ) );
+			if ( '' === $size_filename || $this->is_scaled_image_filename( $size_filename ) ) {
+				continue;
+			}
+
+			if ( ! is_file( wp_normalize_path( trailingslashit( $original_directory ) . $size_filename ) ) ) {
+				$has_missing_file = true;
+				break;
+			}
+		}
+
+		$missing_sizes    = wp_get_missing_image_subsizes( $attachment_id );
+		$has_missing_size = ! empty( $missing_sizes ) && is_array( $missing_sizes );
+
+		if ( ! $has_missing_file && ! $has_missing_size ) {
+			return $metadata;
+		}
+
+		if ( $has_missing_file && ! empty( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ) {
+			foreach ( $metadata['sizes'] as $size_key => $size_meta ) {
+				if ( ! is_array( $size_meta ) ) {
+					continue;
+				}
+
+				$size_filename = trim( (string) ( $size_meta['file'] ?? '' ) );
+				if ( '' === $size_filename || $this->is_scaled_image_filename( $size_filename ) ) {
+					continue;
+				}
+
+				if ( ! is_file( wp_normalize_path( trailingslashit( $original_directory ) . $size_filename ) ) ) {
+					unset( $metadata['sizes'][ $size_key ] );
+				}
+			}
+
+			wp_update_attachment_metadata( $attachment_id, $metadata );
+		}
+
+		wp_update_image_subsizes( $attachment_id );
+
+		$updated_metadata = wp_get_attachment_metadata( $attachment_id );
+
+		return is_array( $updated_metadata ) ? $updated_metadata : $metadata;
 	}
 
 	private function build_sync_asset_payload( string $asset_key, string $path, string $filename, string $file_path, string $mime_type, string $variant_key, bool $is_protected, string $root_asset_key, string $parent_asset_key, array &$file_hash_cache ): ?array {
