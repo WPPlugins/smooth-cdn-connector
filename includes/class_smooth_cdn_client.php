@@ -1836,7 +1836,7 @@ class Smooth_CDN_Client {
 				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'data'    => [],
-				'details' => $response->get_error_message(),
+				'details' => $this->upload_transport_error_details( $response->get_error_message() ),
 			];
 		}
 
@@ -1863,6 +1863,12 @@ class Smooth_CDN_Client {
 	}
 
 	private function request_multipart_multiple( array $requests ): array {
+		// Playground selects its Fetch/Dummy transport through WordPress HTTP hooks.
+		// Calling Requests directly bypasses those hooks, including disabled networking.
+		if ( defined( 'USE_FETCH_FOR_REQUESTS' ) ) {
+			return $this->request_multipart_multiple_sequential( $requests );
+		}
+
 		if ( count( $requests ) <= 1 ) {
 			$responses = [];
 			foreach ( $requests as $request_key => $request ) {
@@ -1955,7 +1961,7 @@ class Smooth_CDN_Client {
 				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'data'    => [],
-				'details' => $response->get_error_message(),
+				'details' => $this->upload_transport_error_details( $response->get_error_message() ),
 			];
 		}
 
@@ -1965,7 +1971,7 @@ class Smooth_CDN_Client {
 				'message' => __( 'Smooth Bundle upload failed.', 'smooth-cdn-connector' ),
 				'code'    => 0,
 				'data'    => [],
-				'details' => $response->getMessage(),
+				'details' => $this->upload_transport_error_details( $response->getMessage() ),
 			];
 		}
 
@@ -1999,6 +2005,17 @@ class Smooth_CDN_Client {
 			'code'    => $code,
 			'data'    => $data,
 		];
+	}
+
+	private function upload_transport_error_details( string $details ): string {
+		if (
+			defined( 'USE_FETCH_FOR_REQUESTS' ) && USE_FETCH_FOR_REQUESTS
+			&& false !== strpos( $details, 'Missing header/body separator' )
+		) {
+			return __( 'WordPress Playground could not send this upload. Its Fetch transport may fail when encoding binary file contents as JSON. Try syncing this file on a standard WordPress installation.', 'smooth-cdn-connector' ) . ' | ' . $details;
+		}
+
+		return $details;
 	}
 
 	private function request_binary( string $url, array $headers = [] ): array {
