@@ -1820,7 +1820,7 @@ class Smooth_CDN_Client {
 
 	private function request_multipart( string $method, string $url, array $fields, array $headers = [] ): array {
 		$payload  = $this->build_multipart_request_payload( $fields, $headers );
-		$response = wp_remote_request(
+		$response = $this->request_upload_http(
 			$url,
 			[
 				'method'  => strtoupper( $method ),
@@ -1860,6 +1860,44 @@ class Smooth_CDN_Client {
 			'code'    => $code,
 			'data'    => $data,
 		];
+	}
+
+	private function request_upload_http( string $url, array $args ) {
+		if ( ! defined( 'USE_FETCH_FOR_REQUESTS' ) || ! USE_FETCH_FOR_REQUESTS ) {
+			return wp_remote_request( $url, $args );
+		}
+
+		$curl_transport = class_exists( '\WpOrg\Requests\Transport\Curl' )
+			? '\WpOrg\Requests\Transport\Curl'
+			: ( class_exists( '\Requests_Transport_cURL' ) ? '\Requests_Transport_cURL' : '' );
+		if ( '' === $curl_transport || ! $curl_transport::test( [ 'ssl' => true ] ) ) {
+			return wp_remote_request( $url, $args );
+		}
+
+		// Trust the certificate configured by Playground for its internal TCP/TLS bridge.
+		// WordPress otherwise supplies its own CA bundle, which cannot verify that bridge.
+		$ca_bundle = (string) ini_get( 'curl.cainfo' );
+		if ( '' !== $ca_bundle && is_readable( $ca_bundle ) ) {
+			$args['sslcertificates'] = $ca_bundle;
+		}
+
+		// Playground's Fetch transport JSON-encodes the body, which breaks binary uploads.
+		// Select cURL after Playground's hook, retaining WordPress HTTP policy and filters.
+		$select_transport = static function ( $request_url, $headers, $body, $method, &$options ) use ( $url, $args, $curl_transport ): void {
+			if (
+				$url === $request_url && $args['method'] === $method && $args['body'] === $body
+				&& 'Wp_Http_Fetch' === ( $options['transport'] ?? null )
+			) {
+				$options['transport'] = $curl_transport;
+			}
+		};
+
+		add_action( 'requests-requests.before_request', $select_transport, PHP_INT_MAX, 5 );
+		try {
+			return wp_remote_request( $url, $args );
+		} finally {
+			remove_action( 'requests-requests.before_request', $select_transport, PHP_INT_MAX );
+		}
 	}
 
 	private function request_multipart_multiple( array $requests ): array {
