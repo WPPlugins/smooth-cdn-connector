@@ -3890,6 +3890,10 @@ class Admin {
 			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
 			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
 			$max_items = 'enqueued_asset' === $asset_kind ? self::SYNC_PROGRESS_CODEBASE_CHUNK_SIZE : self::SYNC_PROGRESS_CHUNK_SIZE;
+			// Allow a slow Playground upload to finish within the progress request timeout.
+			if ( defined( 'USE_FETCH_FOR_REQUESTS' ) && USE_FETCH_FOR_REQUESTS ) {
+				$max_items = 1;
+			}
 
 			if (
 				! empty( $chunk )

@@ -17,6 +17,7 @@ class Smooth_CDN_Client {
 	private const BULK_UPLOAD_CHUNK_SIZE = 10;
 	private const BULK_UPLOAD_CHUNK_BYTES = 100000000;
 	private const MAX_UPLOAD_PARALLEL_REQUESTS = 3;
+	private const PLAYGROUND_UPLOAD_TIMEOUT = 60;
 	private const VARIANT_UPLOAD_CHUNK_SIZE = 10;
 	private const VARIANT_UPLOAD_CHUNK_BYTES = 100000000;
 	private const MAX_SYNC_UPLOAD_SECONDS = 45;
@@ -1515,7 +1516,7 @@ class Smooth_CDN_Client {
 						$pending_family_requests[] = $prepared_request;
 					}
 
-					if ( count( $pending_family_requests ) >= self::MAX_UPLOAD_PARALLEL_REQUESTS ) {
+					if ( count( $pending_family_requests ) >= $this->upload_request_batch_size() ) {
 						$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_family_requests ) );
 						$pending_family_requests = [];
 					}
@@ -1632,7 +1633,7 @@ class Smooth_CDN_Client {
 					$pending_variant_requests[] = $prepared_request;
 				}
 
-				if ( count( $pending_variant_requests ) >= self::MAX_UPLOAD_PARALLEL_REQUESTS ) {
+				if ( count( $pending_variant_requests ) >= $this->upload_request_batch_size() ) {
 					$results = array_replace( $results, $this->execute_prepared_media_upload_requests( $pending_variant_requests ) );
 					$pending_variant_requests = [];
 				}
@@ -1824,7 +1825,7 @@ class Smooth_CDN_Client {
 			$url,
 			[
 				'method'  => strtoupper( $method ),
-				'timeout' => 30,
+				'timeout' => defined( 'USE_FETCH_FOR_REQUESTS' ) && USE_FETCH_FOR_REQUESTS ? self::PLAYGROUND_UPLOAD_TIMEOUT : 30,
 				'headers' => (array) ( $payload['headers'] ?? [] ),
 				'body'    => (string) ( $payload['body'] ?? '' ),
 			]
@@ -3220,6 +3221,11 @@ class Smooth_CDN_Client {
 		}
 
 		return $results;
+	}
+
+	private function upload_request_batch_size(): int {
+		// Playground sends uploads sequentially. Check the time budget after each one.
+		return defined( 'USE_FETCH_FOR_REQUESTS' ) ? 1 : self::MAX_UPLOAD_PARALLEL_REQUESTS;
 	}
 
 	private function upload_time_budget_exceeded( float $started_at ): bool {

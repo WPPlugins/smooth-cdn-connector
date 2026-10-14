@@ -4109,6 +4109,10 @@ class Media_Sync {
 			$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
 			$file_size = '' !== $file_path && is_file( $file_path ) ? (int) filesize( $file_path ) : (int) ( $item['file_size'] ?? 0 );
 			$max_items = self::ASSET_KIND_ENQUEUED_ASSET === $asset_kind ? self::AUTO_SYNC_CODEBASE_BATCH_SIZE : self::AUTO_SYNC_BATCH_SIZE;
+			// Keep background batches consistent with manual sync in Playground.
+			if ( defined( 'USE_FETCH_FOR_REQUESTS' ) && USE_FETCH_FOR_REQUESTS ) {
+				$max_items = 1;
+			}
 
 			if (
 				! empty( $chunk )
