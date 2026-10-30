@@ -2199,6 +2199,8 @@ class Admin {
 					return 'Starter';
 				case 2:
 					return 'Pro';
+				case 3:
+					return 'Enterprise';
 			}
 		}
 
@@ -2211,6 +2213,8 @@ class Admin {
 				return 'Starter';
 			case 'pro':
 				return 'Pro';
+			case 'enterprise':
+				return 'Enterprise';
 		}
 
 		return $plan;
@@ -2235,6 +2239,8 @@ class Admin {
 				return 1;
 			case 'pro':
 				return 2;
+			case 'enterprise':
+				return 3;
 		}
 
 		return null;
@@ -3226,6 +3232,14 @@ class Admin {
 
 							$error_message = (string) ( $summary['errors'][ $attachment_id ] ?? __( 'Could not update protected delivery for this asset.', 'smooth-cdn-connector' ) );
 							$this->flash( 'error', $error_message );
+						} elseif ( ! empty( $summary['pending_ids'] ) ) {
+							$this->sync->queue_immediate_selected_sync(
+								$summary['pending_ids'],
+								$is_protected ? 'attachment_marked_protected' : 'attachment_unmarked_protected',
+								5,
+								$force_offload_on_protect
+							);
+							$this->flash( 'info', __( 'Protected delivery is being updated. The large file upload will continue in the background.', 'smooth-cdn-connector' ) );
 						} else {
 							$this->flash(
 								'success',
@@ -3542,7 +3556,9 @@ class Admin {
 				];
 			}
 
-			$state['processed'] += count( $chunk_ids );
+			$pending_ids = array_values( array_intersect( $chunk_ids, $summary['pending_ids'] ?? [] ) );
+			$state['upload_remaining_ids'] = array_values( array_unique( array_merge( $pending_ids, $state['upload_remaining_ids'] ) ) );
+			$state['processed'] += count( $chunk_ids ) - count( $pending_ids );
 			$state['synced']    += (int) ( $summary['synced'] ?? 0 );
 			$state['failed']    += (int) ( $summary['failed'] ?? 0 );
 			$state['skipped']   += (int) ( $summary['skipped'] ?? 0 );

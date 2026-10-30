@@ -21,6 +21,11 @@ class Plugin {
 
 	public function boot(): void {
 		$this->sync->hooks();
+		( new Upload_Limits( $this->settings ) )->hooks();
+		add_action( 'smoothcc_expire_chunk_upload', static function ( $key, $path ) {
+			if ( is_string( $path ) && dirname( $path ) === rtrim( get_temp_dir(), "/" ) && str_starts_with( basename( $path ), "smoothcc-" ) && is_file( $path ) ) unlink( $path );
+			delete_transient( $key );
+		}, 10, 2 );
 		$this->admin->hooks();
 
 		add_action( 'init', [ $this, 'maybe_prepare_plugin_connection' ], 4 );

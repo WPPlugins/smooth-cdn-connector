@@ -593,10 +593,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = payload.data || {};
       if (!data.active) {
         activeSyncBanner.hidden = true;
+        activeSyncBanner.style.display = 'none';
         return;
       }
 
       activeSyncBanner.hidden = false;
+      activeSyncBanner.style.display = 'flex';
 
       if (activeSyncTitle) {
         activeSyncTitle.textContent = String(data.title || 'Background sync is running');

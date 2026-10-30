@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.6
+Stable tag: 1.5.7
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,11 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.7 =
+* Sync all file types accepted by WordPress, optimizing supported formats through Smooth Bundle.
+* Align Media Library file size limits with the connected Smooth Bundle plan.
+* Upload large files in bounded chunks and split oversized sync batches.
 
 = 1.5.6 =
 * Allow up to 60 seconds for uploads in Playground.
@@ -173,6 +178,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.5.7 =
+Adds plan-based Media Library upload limits and chunked large-file uploads. Requires the matching Smooth Bundle upload API update.
 
 = 1.5.6 =
 Gives Playground uploads more time to finish and uses smaller sync batches for slow uploads.

@@ -144,7 +144,7 @@ class Settings {
 	public function is_paid(): bool {
 		$plan = strtolower( trim( (string) $this->get( 'user_plan', '' ) ) );
 
-		return in_array( $plan, [ 'starter', 'pro', 'paid', 'plus', 'business', 'enterprise' ], true );
+		return is_numeric( $plan ) ? (int) $plan > 0 : in_array( $plan, [ 'starter', 'pro', 'paid', 'plus', 'business', 'enterprise' ], true );
 	}
 
 	private function local_all(): array {

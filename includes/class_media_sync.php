@@ -866,7 +866,7 @@ class Media_Sync {
 		return $summary;
 	}
 
-	public function queue_immediate_selected_sync( array $attachment_ids, string $trigger = 'manual_selection_sync', int $delay = 5 ): bool {
+	public function queue_immediate_selected_sync( array $attachment_ids, string $trigger = 'manual_selection_sync', int $delay = 5, bool $force_offload = false ): bool {
 		$normalized_ids = array_values(
 			array_filter(
 				array_map( 'intval', $attachment_ids ),
@@ -906,6 +906,7 @@ class Media_Sync {
 			[
 				'attachment_ids' => $queued_ids,
 				'trigger'        => sanitize_key( $trigger ),
+				'force_offload'  => $force_offload,
 			],
 			15 * MINUTE_IN_SECONDS
 		);
@@ -1067,11 +1068,35 @@ class Media_Sync {
 			return;
 		}
 
+		$pending_ids = [];
 		try {
-			$this->sync_selected_media_items( $attachment_ids, $trigger );
+			$summary = $this->sync_selected_media_items( $attachment_ids, $trigger, ! empty( $payload['force_offload'] ) );
+			if ( ! $this->is_sync_owner_cancelled( $lock_owner ) ) {
+				$pending_ids = array_values( array_intersect( $attachment_ids, $summary['pending_ids'] ?? [] ) );
+			}
+			if ( ! empty( $pending_ids ) ) {
+				$payload['attachment_ids'] = $pending_ids;
+				set_transient( $this->immediate_selected_sync_transient_key( $token ), $payload, 15 * MINUTE_IN_SECONDS );
+				foreach ( $pending_ids as $attachment_id ) {
+					$this->mark_attachment_sync_queued( (int) $attachment_id );
+				}
+				if ( ! wp_schedule_single_event( time() + self::AUTO_SYNC_BATCH_DELAY, self::IMMEDIATE_SELECTED_SYNC_HOOK, [ $token ] ) ) {
+					delete_transient( $this->immediate_selected_sync_transient_key( $token ) );
+					foreach ( $pending_ids as $attachment_id ) {
+						$this->repository->upsert( (int) $attachment_id, [
+							'sync_status' => 'upload_failed',
+							'last_error'  => __( 'Could not schedule the next upload part. Run sync again to resume.', 'smooth-cdn-connector' ),
+						] );
+					}
+					$pending_ids = [];
+				}
+			}
 		} finally {
 			$this->release_sync_lock( $lock_owner );
 			foreach ( $attachment_ids as $attachment_id ) {
+				if ( in_array( $attachment_id, $pending_ids, true ) ) {
+					continue;
+				}
 				$this->clear_attachment_sync_queued( (int) $attachment_id );
 				if ( $metadata_sync ) {
 					delete_transient( $this->attachment_metadata_sync_transient_key( (int) $attachment_id ) );
@@ -1082,11 +1107,12 @@ class Media_Sync {
 
 	public function sync_selected_media_items( array $attachment_ids, string $trigger = 'manual_sync', bool $force_offload = false ): array {
 		$summary = [
-			'processed' => 0,
-			'synced'    => 0,
-			'failed'    => 0,
-			'skipped'   => 0,
-			'errors'    => [],
+			'processed'   => 0,
+			'synced'      => 0,
+			'failed'      => 0,
+			'skipped'     => 0,
+			'errors'      => [],
+			'pending_ids' => [],
 		];
 
 		if ( ! $this->settings->is_connected() ) {
@@ -1267,6 +1293,7 @@ class Media_Sync {
 			$uploaded_targets   = [];
 			$successful_assets  = 0;
 			$failed_assets      = 0;
+			$pending_assets     = 0;
 			$primary_asset_id = '';
 			$primary_public_url = '';
 
@@ -1310,6 +1337,10 @@ class Media_Sync {
 				}
 
 				$all_success = false;
+				if ( ! empty( $result['pending'] ) ) {
+					++$pending_assets;
+					continue;
+				}
 				++$failed_assets;
 				$error_message = (string) ( $result['message'] ?? __( 'Could not upload asset to Smooth Bundle.', 'smooth-cdn-connector' ) );
 				$error_details = trim( (string) ( $result['details'] ?? '' ) );
@@ -1317,6 +1348,20 @@ class Media_Sync {
 					$error_message .= ' | ' . $error_details;
 				}
 				$error_messages[] = $error_message;
+			}
+
+			if ( $pending_assets > 0 && 0 === $failed_assets ) {
+				$summary['pending_ids'][] = $attachment_id;
+				--$summary['processed'];
+				$this->repository->upsert(
+					$attachment_id,
+					[
+						'sync_status'      => 'pending',
+						'last_synced_hash' => '',
+						'last_error'       => '',
+					]
+				);
+				continue;
 			}
 
 			if ( $all_success ) {
@@ -3282,6 +3327,7 @@ class Media_Sync {
 		}
 
 		$sync_status = trim( (string) ( $existing['sync_status'] ?? '' ) );
+		if ( 'unsupported' === $sync_status ) $sync_status = 'pending';
 		if ( 'not_selected' === $sync_status || ( $preserve_unsupported && 'unsupported' === $sync_status ) ) {
 			return $sync_status;
 		}
@@ -4068,7 +4114,13 @@ class Media_Sync {
 			$this->release_sync_lock( $lock_owner );
 		}
 
-		$state['processed'] += count( $batch_ids );
+		if ( $this->is_sync_owner_cancelled( $lock_owner ) ) {
+			return;
+		}
+
+		$pending_ids = array_values( array_intersect( $batch_ids, $summary['pending_ids'] ?? [] ) );
+		$state['remaining_ids'] = array_values( array_unique( array_merge( $pending_ids, $state['remaining_ids'] ) ) );
+		$state['processed'] += count( $batch_ids ) - count( $pending_ids );
 		$state['synced']    += (int) ( $summary['synced'] ?? 0 );
 		$state['failed']    += (int) ( $summary['failed'] ?? 0 );
 		$state['skipped']   += (int) ( $summary['skipped'] ?? 0 );
@@ -4236,6 +4288,11 @@ class Media_Sync {
 			];
 		}
 
-		return $this->sync_selected_media_items( $attachment_ids, $trigger );
+		$summary = $this->sync_selected_media_items( $attachment_ids, $trigger );
+		if ( ! empty( $summary['pending_ids'] ) ) {
+			$this->queue_immediate_selected_sync( $summary['pending_ids'], $trigger );
+		}
+
+		return $summary;
 	}
 }
