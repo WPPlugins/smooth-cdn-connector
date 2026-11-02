@@ -820,6 +820,13 @@ class Media_Sync {
 
 			$summary['processed']++;
 
+			// A CDN match does not mean local offload is complete. Keep this item
+			// in the execution queue without fabricating a new synced hash here.
+			if ( $this->should_offload_media_item( $item ) && $this->has_local_media_files_to_offload( $item ) ) {
+				$summary['assets_to_upload'][] = $this->build_sync_plan_local_row( $item, __( 'Local media files still need to be offloaded.', 'smooth-cdn-connector' ) );
+				continue;
+			}
+
 			if ( '' === $matched_cdn_key ) {
 				$summary['assets_to_upload'][] = $this->build_sync_plan_local_row( $item, __( 'Missing in Smooth Bundle.', 'smooth-cdn-connector' ) );
 				continue;
@@ -2534,21 +2541,23 @@ class Media_Sync {
 
 		$failed_paths = [];
 
-			foreach ( $file_paths as $file_path ) {
-				if ( ! is_file( $file_path ) ) {
-					continue;
-				}
+		foreach ( $file_paths as $file_path ) {
+			if ( ! is_file( $file_path ) ) {
+				continue;
+			}
 
-				$deleted = wp_delete_file( $file_path );
+			wp_delete_file( $file_path );
+			clearstatcache( true, $file_path );
+
+			if ( is_file( $file_path ) ) {
+				// Fallback for attachment types where wp_delete_file() does not remove the file.
+				$this->delete_file_with_wp_filesystem( $file_path );
 				clearstatcache( true, $file_path );
+			}
 
-				if ( is_file( $file_path ) ) {
-					// Fallback for attachment types where wp_delete_file() does not remove the file.
-					$deleted = $this->delete_file_with_wp_filesystem( $file_path ) || $deleted;
-					clearstatcache( true, $file_path );
-				}
-
-			if ( ! $deleted || file_exists( $file_path ) ) {
+			// wp_delete_file() returned void before WordPress 6.7. The disk is
+			// authoritative on both native PHP and Playground's filesystem.
+			if ( file_exists( $file_path ) ) {
 				$failed_paths[] = $file_path;
 			}
 		}
@@ -2566,6 +2575,31 @@ class Media_Sync {
 			'success'   => true,
 			'offloaded' => true,
 		];
+	}
+
+	private function has_local_media_files_to_offload( array $item ): bool {
+		$file_path = trim( (string) ( $item['local_file_path'] ?? '' ) );
+		if ( '' === $file_path ) {
+			return false;
+		}
+
+		$metadata = wp_get_attachment_metadata( (int) ( $item['attachment_id'] ?? 0 ) );
+		$metadata = is_array( $metadata ) ? $metadata : [];
+		$filenames = [ wp_basename( $file_path ), (string) ( $metadata['original_image'] ?? '' ) ];
+		foreach ( (array) ( $metadata['sizes'] ?? [] ) as $size ) {
+			if ( is_array( $size ) ) {
+				$filenames[] = (string) ( $size['file'] ?? '' );
+			}
+		}
+
+		foreach ( $filenames as $filename ) {
+			// Scaled copies are intentionally neither uploaded nor offloaded.
+			if ( '' !== $filename && ! $this->is_scaled_image_filename( $filename ) && is_file( trailingslashit( dirname( $file_path ) ) . $filename ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function should_offload_media_item( array $item, bool $force_offload = false ): bool {
