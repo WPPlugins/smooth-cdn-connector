@@ -2353,7 +2353,7 @@ class Media_Sync {
 		$filename  = trim( $filename );
 		$file_path = trim( $file_path );
 		$mime_type = trim( $mime_type );
-		$path      = $this->normalize_cdn_asset_directory_path( $path );
+		$path      = $this->normalize_cdn_asset_directory_path( Smooth_CDN_Client::strip_playground_scope( $path ) );
 		$root_asset_key   = trim( $root_asset_key );
 		$parent_asset_key = trim( $parent_asset_key );
 
@@ -2882,7 +2882,7 @@ class Media_Sync {
 				continue;
 			}
 
-			$relative_path = ltrim( $url_path, '/' );
+			$relative_path = ltrim( Smooth_CDN_Client::strip_playground_scope( $url_path ), '/' );
 			$pathinfo      = pathinfo( $relative_path );
 			$filename      = isset( $pathinfo['basename'] ) ? (string) $pathinfo['basename'] : '';
 			$directory     = $this->extract_upload_directory_from_url_path( $url_path );
@@ -2984,7 +2984,7 @@ class Media_Sync {
 					continue;
 				}
 
-				$relative_path = ltrim( $url_path, '/' );
+				$relative_path = ltrim( Smooth_CDN_Client::strip_playground_scope( $url_path ), '/' );
 				$filename      = basename( $file_path );
 				$directory     = $this->extract_upload_directory_from_url_path( $url_path );
 
@@ -3292,6 +3292,7 @@ class Media_Sync {
 		$scope           = sanitize_key( $scope );
 		$normalized_path = wp_parse_url( $source_url, PHP_URL_PATH );
 		$normalized_path = is_string( $normalized_path ) ? wp_normalize_path( ltrim( strtolower( trim( $normalized_path ) ), '/' ) ) : '';
+		$normalized_path = Smooth_CDN_Client::strip_playground_scope( $normalized_path );
 		$normalized_handle = wp_normalize_path( strtolower( trim( $handle ) ) );
 		$key               = $scope . '|' . ( '' !== $normalized_path ? $normalized_path : $normalized_handle );
 
@@ -3371,6 +3372,17 @@ class Media_Sync {
 		$last_synced_at = trim( (string) ( $existing['last_synced_at'] ?? '' ) );
 		$last_hash      = trim( (string) ( $existing['last_synced_hash'] ?? '' ) );
 		$uploaded_targets = isset( $existing['uploaded_targets'] ) && is_array( $existing['uploaded_targets'] ) ? $existing['uploaded_targets'] : [];
+
+		// Re-upload existing scoped copies to the stable location before offloading.
+		// Already offloaded files keep their remote references so they remain restorable.
+		if ( is_file( (string) ( $existing['local_file_path'] ?? '' ) ) ) {
+			foreach ( $uploaded_targets as $target ) {
+				$target_path = trim( (string) ( $target['path'] ?? '' ) );
+				if ( Smooth_CDN_Client::strip_playground_scope( $target_path ) !== $target_path ) {
+					return 'pending';
+				}
+			}
+		}
 
 		if ( '' !== $asset_id || '' !== $public_url || '' !== $last_synced_at || '' !== $last_hash || ! empty( $uploaded_targets ) ) {
 			return 'uploaded';
@@ -3481,6 +3493,7 @@ class Media_Sync {
 		$baseurl = isset( $uploads['baseurl'] ) ? (string) $uploads['baseurl'] : '';
 		$basepath = is_string( wp_parse_url( $baseurl, PHP_URL_PATH ) ) ? wp_normalize_path( (string) wp_parse_url( $baseurl, PHP_URL_PATH ) ) : '';
 		$basepath = '' !== $basepath ? trim( $basepath, '/' ) : 'wp-content/uploads';
+		$basepath = Smooth_CDN_Client::strip_playground_scope( $basepath );
 
 		$relative_directory = wp_normalize_path( dirname( $relative_path ) );
 		if ( '.' === $relative_directory || '' === $relative_directory ) {
@@ -4026,6 +4039,7 @@ class Media_Sync {
 
 	private function extract_upload_directory_from_url_path( string $url_path ): string {
 		$url_path = trim( str_replace( '\\', '/', $url_path ) );
+		$url_path = Smooth_CDN_Client::strip_playground_scope( $url_path );
 		if ( '' === $url_path ) {
 			return '';
 		}

@@ -81,6 +81,10 @@ class Admin {
 			100
 		);
 
+		if ( ! $this->settings->is_connected() ) {
+			return;
+		}
+
 		add_submenu_page(
 			'smooth-cdn-connector',
 			__( 'Smooth CDN Connector', 'smooth-cdn-connector' ),
@@ -212,7 +216,7 @@ class Admin {
 		}
 
 		$page = $this->read_request_key_param( 'page' );
-		if ( ! in_array( $page, [ 'smooth-cdn-connector--assets', 'smooth-cdn-connector--accesses', 'smooth-cdn-connector--collaborators', 'smooth-cdn-connector--grant-access', 'smooth-cdn-connector--unused-assets', 'smooth-cdn-connector--restore-assets', 'smooth-cdn-connector--sync-progress', 'smooth-cdn-connector--purge-progress', 'smooth-cdn-connector--unsync-progress', 'smooth-cdn-connector--restore-progress' ], true ) ) {
+		if ( 0 !== strpos( $page, 'smooth-cdn-connector--' ) ) {
 			return;
 		}
 
@@ -234,6 +238,14 @@ class Admin {
 			SMOOTH_CDN_CONNECTOR_URL . 'assets/js/admin.js',
 			[],
 			$admin_script_version,
+			true
+		);
+
+		wp_enqueue_script(
+			'smooth-cdn-connector-playground-auth',
+			SMOOTH_CDN_CONNECTOR_URL . 'assets/js/playground-auth.js',
+			[ 'smooth-cdn-connector-admin' ],
+			SMOOTH_CDN_CONNECTOR_VERSION,
 			true
 		);
 
@@ -3404,7 +3416,7 @@ class Admin {
 			[
 				'key_id' => (string) ( $auth['key_id'] ?? '' ),
 				'mode'   => $mode,
-				'wizard' => $guest && $this->has_post_flag( 'wizard' ),
+				'wizard' => $this->has_post_flag( 'wizard' ),
 			],
 			15 * MINUTE_IN_SECONDS
 		);
@@ -3416,7 +3428,7 @@ class Admin {
 				'verification_url'    => (string) ( $auth['verification_url'] ?? '' ),
 				'should_open_browser' => ! empty( $auth['should_open_browser'] ),
 				'status'              => __( 'Waiting for Smooth Bundle authentication…', 'smooth-cdn-connector' ),
-				'redirectUrl'         => $guest && $this->has_post_flag( 'wizard' ) ? $this->wizard_step_url( 'mode' ) : '',
+				'redirectUrl'         => $this->has_post_flag( 'wizard' ) ? $this->wizard_step_url( 'mode' ) : '',
 			]
 		);
 	}
@@ -5655,6 +5667,10 @@ class Admin {
 	}
 
 	private function admin_page_url( string $page ): string {
+		if ( ! $this->settings->is_connected() ) {
+			$page = 'smooth-cdn-connector';
+		}
+
 		return add_query_arg( 'page', $page, admin_url( 'admin.php' ) );
 	}
 

@@ -4222,8 +4222,14 @@ class Smooth_CDN_Client {
 		return rawurlencode( rawurldecode( trim( $filename ) ) );
 	}
 
+	public static function strip_playground_scope( string $path ): string {
+		// Playground's leading routing segment belongs to the session, not the asset.
+		// Decode only the scope delimiter; preserve encoded characters in real paths.
+		return preg_replace( '#^/?scope(?::|%3a|%253a)[^/]+(?:/|$)#i', '', $path ) ?? $path;
+	}
+
 	private function normalize_cdn_asset_path( string $path ): string {
-		$path = trim( wp_normalize_path( $path ) );
+		$path = self::strip_playground_scope( trim( wp_normalize_path( $path ) ) );
 
 		if ( '' === $path || '/' === $path ) {
 			return '/';
