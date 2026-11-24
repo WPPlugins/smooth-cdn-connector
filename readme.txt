@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.10
+Stable tag: 1.5.11
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,9 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.11 =
+* Automatically open the final authentication URL in a new tab in Playground. Show a manual login link only if the browser blocks the tab.
 
 = 1.5.10 =
 * Use a direct authentication link in Playground instead of navigating a blank popup, which sandbox permissions can block.
@@ -193,6 +196,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.5.11 =
+Opens Playground account authentication automatically, with a fallback for blocked popups.
 
 = 1.5.10 =
 Fixes account connection blocked by Playground popup navigation permissions.

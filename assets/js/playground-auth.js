@@ -40,16 +40,29 @@ document.addEventListener('DOMContentLoaded', () => {
       if (url.protocol !== 'https:' || /^\/scope(?::|%3a|%253a)/i.test(url.pathname)) {
         throw new Error('Invalid Smooth Bundle authentication URL. Try again.');
       }
-      // A real link click grants navigation permission inside sandboxed frames.
-      // Do not open a blank popup and navigate its WindowProxy after an await.
-      status.textContent = 'Open Smooth Bundle to complete authentication, then return here. ';
-      const link = document.createElement('a');
-      link.href = url.href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.className = 'button button-primary';
-      link.textContent = 'Open Smooth Bundle';
-      status.appendChild(link);
+      // Open the final URL directly. Navigating a pre-opened blank WindowProxy
+      // can be forbidden by Playground's sandbox permissions.
+      let popup = null;
+      try {
+        popup = window.open(url.href, '_blank');
+      } catch (error) {
+        // Browser policy may reject the popup; keep authentication polling alive.
+      }
+      if (popup && popup !== window) {
+        // Keep the handle to detect popup blocking, then sever the opener before
+        // the new document loads. Passing noopener to open() returns null even on success.
+        try { popup.opener = null; } catch (error) { /* The browser may already isolate the tab. */ }
+        status.textContent = 'Waiting for Smooth Bundle authentication...';
+      } else {
+        status.textContent = 'Your browser blocked the login tab. ';
+        const link = document.createElement('a');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'button button-primary';
+        link.textContent = 'Open Smooth Bundle';
+        status.appendChild(link);
+      }
 
       const deadline = Date.now() + 15 * 60 * 1000;
       while (Date.now() < deadline) {
