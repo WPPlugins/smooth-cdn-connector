@@ -60,6 +60,8 @@ class Admin {
 		add_action( 'admin_post_smoothcc_upgrade_guest_account', [ $this, 'handle_upgrade_guest_account' ] );
 
 		add_action( 'wp_ajax_smoothcc_auth_start', [ $this, 'handle_auth_start' ] );
+		add_action( 'wp_ajax_smoothcc_integration_start', [ $this, 'handle_integration_start' ] );
+		add_action( 'wp_ajax_smoothcc_integration_poll', [ $this, 'handle_integration_poll' ] );
 		add_action( 'wp_ajax_smoothcc_auth_poll', [ $this, 'handle_auth_poll' ] );
 		add_action( 'wp_ajax_smoothcc_revoke_access', [ $this, 'handle_ajax_revoke_access' ] );
 		add_action( 'wp_ajax_smoothcc_active_sync_status', [ $this, 'handle_active_sync_status' ] );
@@ -2488,7 +2490,50 @@ class Admin {
 
 	public function handle_start_account_connection(): void {
 		$this->assert_admin_request( 'smoothcc_start_account_connection_action' );
+		$session = $this->create_integration_session();
+		$this->safe_redirect_to_external_url( $session['url'] );
+	}
 
+	public function handle_integration_start(): void {
+		$this->assert_ajax_request();
+		wp_send_json_success( $this->create_integration_session( true ) );
+	}
+
+	public function handle_integration_poll(): void {
+		$this->assert_ajax_request();
+		$state = $this->read_post_key_param( 'state' );
+		$session = '' !== $state ? get_transient( $this->integration_state_transient_key( $state ) ) : false;
+		if ( ! is_array( $session ) || empty( $session['popup'] ) ) {
+			wp_send_json_error( [ 'message' => __( 'Smooth Bundle integration session expired. Start connection again.', 'smooth-cdn-connector' ) ] );
+		}
+		$status = (string) ( $session['status'] ?? 'pending' );
+		if ( 'failed' === $status ) {
+			wp_send_json_error( [ 'message' => (string) ( $session['message'] ?? __( 'Could not verify Smooth Bundle integration.', 'smooth-cdn-connector' ) ) ] );
+		}
+		$complete = 'complete' === $status;
+		wp_send_json_success(
+			[
+				'complete' => $complete,
+				'status' => $complete ? 'active' : 'pending',
+				'redirectUrl' => $complete ? ( 'wizard' === ( $session['source'] ?? '' ) ? $this->wizard_step_url( 'mode' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) ) : '',
+			]
+		);
+	}
+
+	private function finish_integration_session( string $state, array $session, bool $success, string $message = '' ): void {
+		if ( ! empty( $session['popup'] ) ) {
+			$session['status'] = $success ? 'complete' : 'failed';
+			$session['message'] = $message;
+			set_transient( $this->integration_state_transient_key( $state ), $session, 5 * MINUTE_IN_SECONDS );
+		} else {
+			delete_transient( $this->integration_state_transient_key( $state ) );
+		}
+		if ( get_transient( $this->current_integration_state_transient_key() ) === $state ) {
+			delete_transient( $this->current_integration_state_transient_key() );
+		}
+	}
+
+	private function create_integration_session( bool $popup = false ): array {
 		$this->settings->update(
 			[
 				'connection_mode' => 'account',
@@ -2504,6 +2549,8 @@ class Admin {
 			$this->integration_state_transient_key( $state ),
 			[
 				'source' => $this->has_post_flag( 'wizard' ) ? 'wizard' : 'settings',
+				'popup'  => $popup,
+				'status' => 'pending',
 			],
 			15 * MINUTE_IN_SECONDS
 		);
@@ -2524,7 +2571,7 @@ class Admin {
 			'https://smoothbundle.com/integrate'
 		);
 
-		$this->safe_redirect_to_external_url( $connect_url );
+		return [ 'state' => $state, 'url' => $connect_url ];
 	}
 
 	public function handle_refresh_account_status(): void {
@@ -2559,28 +2606,16 @@ class Admin {
 		$project_id = $this->read_request_text_param( 'project_id' );
 		$state      = $this->read_request_key_param( 'smoothcc_state', $this->read_request_key_param( 'state' ) );
 		$session    = '' !== $state ? get_transient( $this->integration_state_transient_key( $state ) ) : false;
-		if ( ! is_array( $session ) ) {
-			$fallback_state = get_transient( $this->current_integration_state_transient_key() );
-			$fallback_state = is_scalar( $fallback_state ) ? sanitize_key( (string) $fallback_state ) : '';
-			if ( '' !== $fallback_state ) {
-				$fallback_session = get_transient( $this->integration_state_transient_key( $fallback_state ) );
-				if ( is_array( $fallback_session ) ) {
-					$state   = $fallback_state;
-					$session = $fallback_session;
-				}
-			}
-		}
 		$source     = is_array( $session ) && 'wizard' === sanitize_key( (string) ( $session['source'] ?? '' ) ) ? 'wizard' : 'settings';
 
-		if ( ! is_array( $session ) ) {
+		if ( ! is_array( $session ) || 'pending' !== ( $session['status'] ?? 'pending' ) ) {
 			$this->flash( 'error', __( 'Smooth Bundle integration session expired. Start connection again.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
 
 		if ( '' === $api_key || '' === $project_id ) {
-			delete_transient( $this->integration_state_transient_key( $state ) );
-			delete_transient( $this->current_integration_state_transient_key() );
+			$this->finish_integration_session( $state, $session, false, __( 'Smooth Bundle integration callback is missing API key or project ID.', 'smooth-cdn-connector' ) );
 			$this->flash( 'error', __( 'Smooth Bundle integration callback is missing API key or project ID.', 'smooth-cdn-connector' ) );
 			wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'connect' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
@@ -2588,15 +2623,13 @@ class Admin {
 
 		$activate = $this->client->activate_integration_token( $api_key, $project_id, 'account' );
 		if ( empty( $activate['success'] ) ) {
-			delete_transient( $this->integration_state_transient_key( $state ) );
-			delete_transient( $this->current_integration_state_transient_key() );
+			$this->finish_integration_session( $state, $session, false, (string) ( $activate['message'] ?? __( 'Could not verify Smooth Bundle integration.', 'smooth-cdn-connector' ) ) );
 			$this->flash( 'error', (string) ( $activate['message'] ?? __( 'Could not verify Smooth Bundle integration.', 'smooth-cdn-connector' ) ) );
 			wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'connect' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 			exit;
 		}
 
-		delete_transient( $this->integration_state_transient_key( $state ) );
-		delete_transient( $this->current_integration_state_transient_key() );
+		$this->finish_integration_session( $state, $session, true );
 		$this->flash( 'success', __( 'Connected to Smooth Bundle.', 'smooth-cdn-connector' ) );
 		wp_safe_redirect( 'wizard' === $source ? $this->wizard_step_url( 'mode' ) : $this->admin_page_url( 'smooth-cdn-connector--settings' ) );
 		exit;

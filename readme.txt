@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.11
+Stable tag: 1.5.12
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -56,6 +56,11 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.12 =
+* Use /integrate for Playground account connections so users can choose or create their Smooth Bundle project.
+* Poll the local integration callback result and preserve the selected project, without using CLI authentication.
+* Reject mismatched or already consumed integration callback states.
 
 = 1.5.11 =
 * Automatically open the final authentication URL in a new tab in Playground. Show a manual login link only if the browser blocks the tab.
@@ -196,6 +201,9 @@ Privacy Policy: https://smoothbundle.com/privacy
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.5.12 =
+Restores project selection through /integrate when connecting a Smooth Bundle account in Playground.
 
 = 1.5.11 =
 Opens Playground account authentication automatically, with a fallback for blocked popups.

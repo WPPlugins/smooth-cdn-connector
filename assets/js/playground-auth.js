@@ -6,7 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Keep Playground in its scoped WordPress session. External PHP redirects can
-  // inherit that scope; the CLI flow approves the account in a separate tab.
+  // inherit that scope; /integrate selects the project in a separate tab.
   const action = `${prefix}_start_account_connection`;
   let running = false;
 
@@ -34,10 +34,10 @@ document.addEventListener('DOMContentLoaded', () => {
     control.insertAdjacentElement('afterend', status);
 
     try {
-      const session = await request({ action: `${prefix}_auth_start`, wizard });
-      const url = new URL(session.verification_url);
+      const session = await request({ action: `${prefix}_integration_start`, wizard });
+      const url = new URL(session.url);
       url.pathname = url.pathname.replace(/^\/+/, '/');
-      if (url.protocol !== 'https:' || /^\/scope(?::|%3a|%253a)/i.test(url.pathname)) {
+      if (url.origin !== 'https://smoothbundle.com' || url.pathname !== '/integrate') {
         throw new Error('Invalid Smooth Bundle authentication URL. Try again.');
       }
       // Open the final URL directly. Navigating a pre-opened blank WindowProxy
@@ -68,9 +68,8 @@ document.addEventListener('DOMContentLoaded', () => {
       while (Date.now() < deadline) {
         await new Promise((resolve) => window.setTimeout(resolve, config.pollInterval || 1500));
         const result = await request({
-          action: `${prefix}_auth_poll`,
-          session_key: session.sessionKey || '',
-          key_id: session.key_id || '',
+          action: `${prefix}_integration_poll`,
+          state: session.state || '',
           wizard,
         });
         if (result.complete || result.status === 'active') {
