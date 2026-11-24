@@ -28,32 +28,28 @@ document.addEventListener('DOMContentLoaded', () => {
     if (running) return;
     running = true;
     control.disabled = true;
-    // Open synchronously while the click still grants popup permission.
-    const popup = window.open('about:blank', '_blank');
-    if (popup) popup.opener = null;
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
     status.textContent = 'Starting authentication...';
     control.insertAdjacentElement('afterend', status);
-    let navigated = false;
 
     try {
       const session = await request({ action: `${prefix}_auth_start`, wizard });
       const url = new URL(session.verification_url);
+      url.pathname = url.pathname.replace(/^\/+/, '/');
       if (url.protocol !== 'https:' || /^\/scope(?::|%3a|%253a)/i.test(url.pathname)) {
         throw new Error('Invalid Smooth Bundle authentication URL. Try again.');
       }
-      status.textContent = 'Complete authentication in the new tab. ';
+      // A real link click grants navigation permission inside sandboxed frames.
+      // Do not open a blank popup and navigate its WindowProxy after an await.
+      status.textContent = 'Open Smooth Bundle to complete authentication, then return here. ';
       const link = document.createElement('a');
       link.href = url.href;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
+      link.className = 'button button-primary';
       link.textContent = 'Open Smooth Bundle';
       status.appendChild(link);
-      if (popup && !popup.closed) {
-        popup.location.replace(url.href);
-        navigated = true;
-      }
 
       const deadline = Date.now() + 15 * 60 * 1000;
       while (Date.now() < deadline) {
@@ -75,7 +71,6 @@ document.addEventListener('DOMContentLoaded', () => {
       throw new Error('Authentication session expired. Start authentication again.');
     } catch (error) {
       status.textContent = error.message || 'Could not connect to Smooth Bundle. Try again.';
-      if (popup && !popup.closed && !navigated) popup.close();
     } finally {
       running = false;
       control.disabled = false;
