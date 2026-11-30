@@ -4,12 +4,14 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.12
+Stable tag: 1.5.13
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
 
 == Description ==
+Connect an owned domain in Smooth Bundle project settings on a paid plan. After DNS and HTTPS verification, refresh the project connection to use it for new URLs. Smooth Bundle subdomains are available on Free and paid accounts, not Guest.
+
 Smooth CDN Connector lets you sync, optimize, offload, and deliver WordPress Media Library assets through Smooth Bundle CDN without changing how editors use WordPress.
 
 Keep working with the standard Media Library while selected images, downloads, generated image sizes, and supported site assets are synced to Smooth Bundle and served through CDN URLs.
@@ -56,6 +58,11 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.13 =
+* Use the active custom domain from the Smooth Bundle project for asset URLs; clear removed domains on project/status refresh.
+* Allow custom Smooth Bundle subdomains on Free and paid accounts, excluding Guest.
+
 
 = 1.5.12 =
 * Use /integrate for Playground account connections so users can choose or create their Smooth Bundle project.

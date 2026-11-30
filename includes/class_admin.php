@@ -2285,7 +2285,7 @@ class Admin {
 	private function is_custom_subdomain_disabled_for_plan( string $user_plan ): bool {
 		$normalized_plan = $this->normalize_user_plan_value( $user_plan );
 
-		return null === $normalized_plan || $normalized_plan <= 0;
+		return null === $normalized_plan || $normalized_plan < 0;
 	}
 
 	private function build_default_asset_cdn_url( array $options, array $status_response ): string {

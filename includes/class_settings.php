@@ -18,6 +18,7 @@ class Settings {
 			'project_name'                 => '',
 			'project_slug'                 => '',
 			'user_slug'                    => '',
+			'custom_domain' => '',
 			'custom_subdomain'             => '',
 			'connected'                    => false,
 			'user_plan'                    => '',

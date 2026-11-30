@@ -198,6 +198,7 @@ class Smooth_CDN_Client {
 		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
 			$status_data = $status_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $status_data );
 
 		$requested_project_name = $this->build_project_name_from_domain();
 		$project_request = [
@@ -228,6 +229,7 @@ class Smooth_CDN_Client {
 		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
 			$project_data = $project_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $project_data );
 
 		$project_id = $this->extract_project_id( $project_data );
 		if ( '' === $project_id ) {
@@ -292,6 +294,7 @@ class Smooth_CDN_Client {
 		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
 			$status_data = $status_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $status_data );
 
 		$project_response = $this->request_json(
 			'GET',
@@ -311,6 +314,7 @@ class Smooth_CDN_Client {
 		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
 			$project_data = $project_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $project_data );
 
 		$verified_project_id = $this->extract_project_id( $project_data );
 		if ( '' === $verified_project_id || $verified_project_id !== $project_id ) {
@@ -417,6 +421,7 @@ class Smooth_CDN_Client {
 		if ( isset( $status_data['data'] ) && is_array( $status_data['data'] ) ) {
 			$status_data = $status_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $status_data );
 
 		set_transient(
 			$cache_key,
@@ -488,6 +493,7 @@ class Smooth_CDN_Client {
 		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
 			$project_data = $project_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $project_data );
 
 		$updates      = [];
 		$project_name = $this->extract_project_name_from_payload( $project_data, [] );
@@ -627,6 +633,7 @@ class Smooth_CDN_Client {
 		if ( isset( $project_data['data'] ) && is_array( $project_data['data'] ) ) {
 			$project_data = $project_data['data'];
 		}
+		$this->sync_custom_domain_from_payload( $project_data );
 
 		$resolved_custom_subdomain = $this->extract_custom_subdomain( $project_data, [] );
 		$updates                   = [
@@ -1634,6 +1641,11 @@ class Smooth_CDN_Client {
 		$filename = trim( $filename );
 		if ( '' === $filename ) {
 			return '';
+		}
+
+		$custom_domain = $this->normalize_custom_domain( $this->settings->get( 'custom_domain', '' ) );
+		if ( '' !== $custom_domain ) {
+			return 'https://' . $custom_domain . $this->encode_path_for_public_url( $path ) . '/' . $this->encode_filename_for_public_url( $filename );
 		}
 
 		$custom_subdomain = $this->normalize_custom_subdomain( $this->settings->get( 'custom_subdomain', '' ) );
@@ -4115,6 +4127,7 @@ class Smooth_CDN_Client {
 	}
 
 	private function maybe_update_account_state_from_status( array $status_data ): void {
+		$this->sync_custom_domain_from_payload( $status_data );
 		$updates = [];
 
 		$project_slug = $this->extract_project_slug_from_payload( [], $status_data );
@@ -4239,4 +4252,33 @@ class Smooth_CDN_Client {
 
 		return preg_replace( '#/+#', '/', $path ) ?: '/';
 	}
+	// Only consume the active hostname advertised by the authenticated project API.
+	private function normalize_custom_domain( $value ): string {
+		$hostname = strtolower( rtrim( trim( (string) $value ), '.' ) );
+		if ( strlen( $hostname ) > 253 || false === strpos( $hostname, '.' ) ||
+			! preg_match( '/[a-z]/', substr( strrchr( $hostname, '.' ), 1 ) ) ||
+			preg_match( '/(^|\.)(smoothbundle\.com|smoothcdn\.com)$/', $hostname ) ||
+			preg_match( '/\.(localhost|local|internal|test|invalid|example)$/', $hostname ) ) {
+			return '';
+		}
+		foreach ( explode( '.', $hostname ) as $label ) {
+			if ( ! preg_match( '/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $label ) ) return '';
+		}
+		return $hostname;
+	}
+
+	private function sync_custom_domain_from_payload( array $payload ): void {
+		$project_id = (string) $this->settings->get( 'project_id', '' );
+		$project = $payload['project'] ?? $payload['currentProject'] ?? $payload;
+		if ( isset( $payload['projects'] ) && is_array( $payload['projects'] ) ) {
+			$project = [ 'id' => $project_id, 'customDomain' => '' ];
+			foreach ( $payload['projects'] as $candidate ) {
+				if ( (string) ( $candidate['id'] ?? '' ) === $project_id ) { $project = $candidate; break; }
+			}
+		}
+		if ( '' === $project_id || ! is_array( $project ) || (string) ( $project['id'] ?? '' ) !== $project_id ) return;
+		// Explicitly clear a removed or inactive binding; never fall back to the saved domain.
+		$this->settings->update( [ 'custom_domain' => $this->normalize_custom_domain( $project['customDomain'] ?? '' ) ] );
+	}
+
 }
