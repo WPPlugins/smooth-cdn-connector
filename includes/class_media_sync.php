@@ -2287,6 +2287,15 @@ class Media_Sync {
 			return $metadata;
 		}
 
+		// WordPress probes original_image, not the retained -scaled attachment.
+		// After offload that original can be absent while the scaled copy remains.
+		if ( ! empty( $metadata['original_image'] ) ) {
+			$original_path = wp_get_original_image_path( $attachment_id );
+			if ( ! is_string( $original_path ) || ! is_file( $original_path ) || ! is_readable( $original_path ) ) {
+				return $metadata;
+			}
+		}
+
 		$original_directory = wp_normalize_path( dirname( $file_path ) );
 		$sizes              = isset( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ? $metadata['sizes'] : [];
 		$has_missing_file   = false;

@@ -4,7 +4,7 @@ Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.13
+Stable tag: 1.5.14
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
@@ -58,6 +58,10 @@ Terms of Service: https://smoothbundle.com/terms
 Privacy Policy: https://smoothbundle.com/privacy
 
 == Changelog ==
+
+= 1.5.14 =
+* Skip thumbnail regeneration when the original image has been offloaded but the scaled copy remains local.
+* Allow horizontal scrolling of the connection summary table on narrow screens.
 
 = 1.5.13 =
 * Use the active custom domain from the Smooth Bundle project for asset URLs; clear removed domains on project/status refresh.

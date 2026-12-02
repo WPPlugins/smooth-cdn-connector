@@ -1372,7 +1372,8 @@ class Admin {
 		$storage_is_over_limit  = null !== $storage_usage_percent && $storage_usage_percent > 100;
 		$plan_label             = $this->map_user_plan_label( $user_plan );
 		?>
-		<table class="widefat striped">
+		<div role="region" aria-label="<?php esc_attr_e( 'Connection summary', 'smooth-cdn-connector' ); ?>" tabindex="0" style="max-width:100%; overflow-x:auto;">
+		<table class="widefat striped" style="min-width:480px;">
 			<tbody>
 			<tr>
 				<td><strong><?php esc_html_e( 'Status', 'smooth-cdn-connector' ); ?></strong></td>
@@ -1422,6 +1423,7 @@ class Admin {
 			<?php endif; ?>
 			</tbody>
 		</table>
+		</div>
 		<p class="description" style="margin-top:12px;">
 			<?php esc_html_e( 'Quota for requests, bandwidth, and account storage depends on your selected Smooth Bundle plan.', 'smooth-cdn-connector' ); ?>
 			<a href="https://smoothbundle.com/cdn-connector#plan-comparison" target="_blank" rel="noopener noreferrer">
