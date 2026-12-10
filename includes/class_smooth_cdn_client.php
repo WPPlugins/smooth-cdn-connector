@@ -251,6 +251,7 @@ class Smooth_CDN_Client {
 				'project_name'       => $project_name,
 				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
 				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
+				'custom_domain' => $this->normalize_custom_domain( $project_data['customDomain'] ?? $project_data['project']['customDomain'] ?? '' ),
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
@@ -339,6 +340,7 @@ class Smooth_CDN_Client {
 				'project_name'       => $this->extract_project_name_from_payload( $project_data, $status_data ),
 				'project_slug'       => $this->extract_project_slug_from_payload( $project_data, $status_data ),
 				'user_slug'          => $this->extract_public_user_slug_from_status( $status_data ),
+				'custom_domain' => $this->normalize_custom_domain( $project_data['customDomain'] ?? $project_data['project']['customDomain'] ?? '' ),
 				'custom_subdomain'   => $this->extract_custom_subdomain( $project_data, $status_data ),
 				'user_plan'          => $this->extract_user_plan( $status_data ),
 				'user_id'            => $this->extract_user_id( $status_data ),
@@ -612,7 +614,8 @@ class Smooth_CDN_Client {
 			'PATCH',
 			sprintf( '/api/projects/%s', rawurlencode( $project_id ) ),
 			[
-				'customSubdomain' => '' === $custom_subdomain ? null : $custom_subdomain,
+				'customSubdomain' => $custom_subdomain,
+				'clearCustomSubdomain' => '' === $custom_subdomain,
 			],
 			[
 				'Authorization' => 'Bearer ' . $api_key,
@@ -637,6 +640,7 @@ class Smooth_CDN_Client {
 
 		$resolved_custom_subdomain = $this->extract_custom_subdomain( $project_data, [] );
 		$updates                   = [
+			'custom_domain' => $this->normalize_custom_domain( $project_data['customDomain'] ?? $project_data['project']['customDomain'] ?? '' ),
 			'custom_subdomain' => '' !== $resolved_custom_subdomain ? $resolved_custom_subdomain : $custom_subdomain,
 		];
 		$project_slug              = $this->extract_project_slug_from_payload( $project_data, [] );

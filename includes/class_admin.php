@@ -6,7 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 class Admin {
 	private const AUTH_TRANSIENT_PREFIX = 'smoothcc_auth_pending_';
-	private const INTEGRATION_STATE_TRANSIENT_PREFIX = 'smoothcc_integration_state_';
+	private const INTEGRATION_SESSION_OPTION_PREFIX = 'smoothcc_integration_session_';
 	private const FLASH_TRANSIENT_PREFIX = 'smoothcc_flash_';
 	private const SYNC_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_sync_progress_';
 	private const UNSYNC_PROGRESS_TRANSIENT_PREFIX = 'smoothcc_unsync_progress_';
@@ -749,6 +749,7 @@ class Admin {
 								<input
 									type="text"
 									name="custom_subdomain"
+                                    <?php disabled( $this->is_custom_subdomain_disabled_for_plan( $user_plan ) ); ?>
 									value="<?php echo esc_attr( $custom_subdomain ); ?>"
 									class="regular-text"
 									placeholder="<?php esc_attr_e( 'my-project', 'smooth-cdn-connector' ); ?>"
@@ -2504,7 +2505,7 @@ class Admin {
 	public function handle_integration_poll(): void {
 		$this->assert_ajax_request();
 		$state = $this->read_post_key_param( 'state' );
-		$session = '' !== $state ? get_transient( $this->integration_state_transient_key( $state ) ) : false;
+		$session = $this->get_integration_session( $state );
 		if ( ! is_array( $session ) || empty( $session['popup'] ) ) {
 			wp_send_json_error( [ 'message' => __( 'Smooth Bundle integration session expired. Start connection again.', 'smooth-cdn-connector' ) ] );
 		}
@@ -2523,15 +2524,16 @@ class Admin {
 	}
 
 	private function finish_integration_session( string $state, array $session, bool $success, string $message = '' ): void {
+		if ( false === $this->get_integration_session( $state ) ) {
+			return;
+		}
 		if ( ! empty( $session['popup'] ) ) {
 			$session['status'] = $success ? 'complete' : 'failed';
 			$session['message'] = $message;
-			set_transient( $this->integration_state_transient_key( $state ), $session, 5 * MINUTE_IN_SECONDS );
+			$session['expires_at'] = time() + 5 * MINUTE_IN_SECONDS;
+			update_option( $this->integration_session_option_key(), $session, false );
 		} else {
-			delete_transient( $this->integration_state_transient_key( $state ) );
-		}
-		if ( get_transient( $this->current_integration_state_transient_key() ) === $state ) {
-			delete_transient( $this->current_integration_state_transient_key() );
+			delete_option( $this->integration_session_option_key() );
 		}
 	}
 
@@ -2547,23 +2549,29 @@ class Admin {
 			$state = md5( uniqid( 'smoothcc_integration_', true ) );
 		}
 
-		set_transient(
-			$this->integration_state_transient_key( $state ),
+		// Authentication state must survive cache eviction. Each click replaces the user's previous attempt.
+		$stored = update_option(
+			$this->integration_session_option_key(),
 			[
+				'state' => $state,
 				'source' => $this->has_post_flag( 'wizard' ) ? 'wizard' : 'settings',
 				'popup'  => $popup,
 				'status' => 'pending',
+				'expires_at' => time() + 15 * MINUTE_IN_SECONDS,
 			],
-			15 * MINUTE_IN_SECONDS
+			false
 		);
-		set_transient( $this->current_integration_state_transient_key(), $state, 15 * MINUTE_IN_SECONDS );
+		if ( ! $stored ) {
+			wp_die( esc_html__( 'Could not save the Smooth Bundle connection session. Please try again.', 'smooth-cdn-connector' ) );
+		}
 
-		$callback_args = [
-			'action'          => 'smoothcc_integration_callback',
-			'smoothcc_state' => $state,
-		];
-
-		$callback_url = add_query_arg( $callback_args, admin_url( 'admin-post.php' ) );
+		$callback_url = add_query_arg(
+			[
+				'action'           => 'smoothcc_integration_callback',
+				'smoothcc_state'   => $state,
+			],
+			admin_url( 'admin-post.php' )
+		);
 		$connect_url  = add_query_arg(
 			[
 				'api_key_name' => $this->build_project_label(),
@@ -2607,7 +2615,7 @@ class Admin {
 		$api_key    = $this->read_request_text_param( 'api_key' );
 		$project_id = $this->read_request_text_param( 'project_id' );
 		$state      = $this->read_request_key_param( 'smoothcc_state', $this->read_request_key_param( 'state' ) );
-		$session    = '' !== $state ? get_transient( $this->integration_state_transient_key( $state ) ) : false;
+		$session    = $this->get_integration_session( $state );
 		$source     = is_array( $session ) && 'wizard' === sanitize_key( (string) ( $session['source'] ?? '' ) ) ? 'wizard' : 'settings';
 
 		if ( ! is_array( $session ) || 'pending' !== ( $session['status'] ?? 'pending' ) ) {
@@ -5412,12 +5420,30 @@ class Admin {
 		return self::AUTH_TRANSIENT_PREFIX . get_current_user_id() . '_' . sanitize_key( $session_key );
 	}
 
-	private function integration_state_transient_key( string $state ): string {
-		return self::INTEGRATION_STATE_TRANSIENT_PREFIX . get_current_user_id() . '_' . sanitize_key( $state );
+	private function integration_session_option_key(): string {
+		return self::INTEGRATION_SESSION_OPTION_PREFIX . get_current_user_id();
 	}
 
-	private function current_integration_state_transient_key(): string {
-		return self::INTEGRATION_STATE_TRANSIENT_PREFIX . get_current_user_id() . '_current';
+	private function get_integration_session( string $state ) {
+		if ( '' === $state ) {
+			return false;
+		}
+
+		$session = get_option( $this->integration_session_option_key(), false );
+		if ( ! is_array( $session ) ) {
+			return false;
+		}
+
+		if ( (int) ( $session['expires_at'] ?? 0 ) <= time() ) {
+			delete_option( $this->integration_session_option_key() );
+			return false;
+		}
+
+		if ( ! hash_equals( (string) ( $session['state'] ?? '' ), $state ) ) {
+			return false;
+		}
+
+		return $session;
 	}
 
 	private function flash( string $type, string $message ): void {
