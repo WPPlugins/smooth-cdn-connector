@@ -2,9 +2,9 @@
 Contributors: smoothcdn
 Tags: cdn, media, offload, performance, image optimization
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.15
+Stable tag: 1.5.16
 License: GPLv2 or later
 
 Sync, offload, protect, and deliver WordPress media and site assets through Smooth Bundle.
